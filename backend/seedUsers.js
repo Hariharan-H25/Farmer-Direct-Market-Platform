@@ -280,6 +280,14 @@ const productsToSeed = [
 ];
 
 async function seedUsers() {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ Refusing to run demo seeder in production environment.');
+    process.exit(1);
+  }
+  if (!process.argv.includes('--confirm')) {
+    console.error('⚠️  Demo seeding requires explicit confirmation: run `node seedUsers.js --confirm` in local dev only.');
+    process.exit(1);
+  }
   try {
     await mongoose.connect(MONGO_URI);
     console.log('✅ Connected to MongoDB');
@@ -339,19 +347,8 @@ async function seedUsers() {
 
     console.log(`\n🎉 Product Seeding complete! Added: ${addedProducts}, Skipped: ${skippedProducts}`);
 
-    console.log('\n─── Login Credentials ────────────────────────────────────');
-    console.log('ADMIN    → nhariharan757@gmail.com / admin123');
-    console.log('ADMIN    → admin@farmconnect.com   / admin123');
-    console.log('FARMER   → ravi@farmer.com         / farmer123');
-    console.log('FARMER   → meena@farmer.com        / farmer123');
-    console.log('FARMER   → suresh@farmer.com       / farmer123');
-    console.log('FARMER   → lakshmi@farmer.com      / farmer123');
-    console.log('FARMER   → arjun@farmer.com        / farmer123');
-    console.log('CUSTOMER → priya@customer.com      / customer123');
-    console.log('CUSTOMER → rahul@customer.com      / customer123');
-    console.log('CUSTOMER → anjali@customer.com     / customer123');
-    console.log('CUSTOMER → kiran@customer.com      / customer123');
-    console.log('CUSTOMER → deepa@customer.com      / customer123');
+    console.log('\n─── Demo Seed Complete (local dev only) ─────────────────');
+    console.log('Seeded accounts are intended only for local development testing.');
     console.log('──────────────────────────────────────────────────────────');
 
   } catch (error) {

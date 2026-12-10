@@ -22,7 +22,7 @@ const VerifyOTP = () => {
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [cooldown, setCooldown] = useState(60);
+  const [cooldown, setCooldown] = useState(location.state?.fromLogin ? 0 : 60);
   const canResend = cooldown === 0;
 
   useEffect(() => {
@@ -133,13 +133,16 @@ const VerifyOTP = () => {
         <form onSubmit={handleVerify} className="space-y-5">
           {!initialEmail && (
             <div className="text-left">
-              <label className="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1">
+              <label htmlFor="verify-otp-email" className="block text-xs font-bold text-gray-600 dark:text-gray-400 mb-1">
                 {t('emailAddress')}
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-3 text-gray-400" size={16} />
                 <input
+                  id="verify-otp-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   required
                   placeholder="name@example.com"
                   className="w-full bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
@@ -151,12 +154,15 @@ const VerifyOTP = () => {
           )}
 
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
+            <label htmlFor="verify-otp-code" className="block text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
               {t('enterOtpCode')}
             </label>
             <input
+              id="verify-otp-code"
+              name="otp"
               type="text"
               inputMode="numeric"
+              autoComplete="one-time-code"
               pattern="[0-9]*"
               maxLength={6}
               autoFocus

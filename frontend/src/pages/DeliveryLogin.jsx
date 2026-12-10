@@ -19,12 +19,12 @@ const DeliveryLogin = () => {
     setError('');
 
     try {
-      const { data } = await signIn(formData);
+      const { data } = await signIn({ ...formData, portal: 'delivery' });
       const serverRole = data?.result?.role || 'customer';
 
-      // Strict role verification: only delivery partners or admins may log in here
-      if (serverRole !== 'delivery' && serverRole !== 'admin') {
-        setError(`Access denied. This account has role "${serverRole}". Delivery personnel credentials are required.`);
+      // Strict role verification: only delivery partners may log in here
+      if (serverRole !== 'delivery') {
+        setError(`Access denied. This account has role "${serverRole}". Delivery partner credentials are required.`);
         setLoading(false);
         return;
       }
@@ -33,7 +33,9 @@ const DeliveryLogin = () => {
       navigate('/delivery', { replace: true });
     } catch (err) {
       if (err.response?.data?.unverified) {
-        navigate(`/verify-otp?email=${encodeURIComponent(formData.email.trim())}`);
+        navigate(`/verify-otp?email=${encodeURIComponent(formData.email.trim())}`, {
+          state: { fromLogin: true, email: formData.email.trim() }
+        });
       } else if (err.code === 'ERR_NETWORK') {
         setError('Cannot reach server. Please check your network connection.');
       } else if (err.response?.status === 403) {
@@ -75,13 +77,16 @@ const DeliveryLogin = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+            <label htmlFor="delivery-login-email" className="block text-xs font-bold text-gray-700 dark:text-gray-300">
               {t('emailAddress')}
             </label>
             <div className="relative">
               <Mail className="absolute left-3.5 top-3 text-gray-400" size={18} />
               <input
+                id="delivery-login-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 placeholder="delivery@farmconnect.com"
                 className="w-full bg-gray-50 dark:bg-gray-800/60 border border-gray-300 dark:border-gray-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 transition-colors"
                 required
@@ -92,13 +97,16 @@ const DeliveryLogin = () => {
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+            <label htmlFor="delivery-login-password" className="block text-xs font-bold text-gray-700 dark:text-gray-300">
               {t('password')}
             </label>
             <div className="relative">
               <Lock className="absolute left-3.5 top-3 text-gray-400" size={18} />
               <input
+                id="delivery-login-password"
+                name="password"
                 type="password"
+                autoComplete="current-password"
                 placeholder="••••••••"
                 className="w-full bg-gray-50 dark:bg-gray-800/60 border border-gray-300 dark:border-gray-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 transition-colors"
                 required
@@ -120,6 +128,12 @@ const DeliveryLogin = () => {
             )}
           </button>
         </form>
+
+        <div className="text-center">
+          <Link to="/forgot-password" className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline">
+            {t('forgotPassword')}
+          </Link>
+        </div>
 
         {/* Onboarding Notice */}
         <div className="p-3.5 bg-sky-50/70 dark:bg-sky-950/30 rounded-2xl border border-sky-100 dark:border-sky-900/40 text-[11px] text-sky-900 dark:text-sky-300 space-y-1">

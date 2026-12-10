@@ -19,8 +19,8 @@ const options = {
         description: 'Local Development Server',
       },
       {
-        url: 'https://farmconnect-api.onrender.com/api',
-        description: 'Production Server (Render)',
+        url: 'https://farmer-direct-market-platform-nfkk.vercel.app/api',
+        description: 'Production Server (Vercel)',
       },
     ],
     components: {
@@ -39,7 +39,7 @@ const options = {
             id: { type: 'string' },
             name: { type: 'string' },
             email: { type: 'string' },
-            role: { type: 'string', enum: ['buyer', 'farmer', 'admin'] },
+            role: { type: 'string', enum: ['buyer', 'customer', 'farmer', 'delivery', 'admin'] },
             location: { type: 'string' },
             phone: { type: 'string' },
             isVerifiedFarmer: { type: 'boolean' },

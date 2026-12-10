@@ -33,9 +33,17 @@ const otpSchema = new mongoose.Schema({
     type: Date, 
     default: () => new Date(Date.now() + 60 * 1000) 
   },
+  resendCount: {
+    type: Number,
+    default: 0
+  },
   expiresAt: { 
     type: Date, 
     required: true 
+  },
+  sessionExpiresAt: {
+    type: Date,
+    default: () => new Date(Date.now() + 30 * 60 * 1000)
   },
   createdAt: { 
     type: Date, 
@@ -43,8 +51,8 @@ const otpSchema = new mongoose.Schema({
   }
 });
 
-// TTL index to automatically prune expired OTP records
-otpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// TTL index preserves pendingUserData up to 30m so Resend OTP works after 5m OTP expiry
+otpSchema.index({ sessionExpiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const OTP = mongoose.model('OTP', otpSchema);
 

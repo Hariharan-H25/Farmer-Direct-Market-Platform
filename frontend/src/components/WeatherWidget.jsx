@@ -42,24 +42,30 @@ const WeatherWidget = ({ compact = false }) => {
 
   useEffect(() => {
     let isMounted = true;
-    fetchWeather(city)
-      .then(res => {
-        if (isMounted && res?.data) {
-          setWeather(res.data);
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setWeather({
-            ...DEFAULT_WEATHER_DATA,
-            location: `${city}, Tamil Nadu`
-          });
-        }
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-    return () => { isMounted = false; };
+    const t = setTimeout(() => {
+      if (isMounted) setLoading(true);
+      fetchWeather(city)
+        .then(res => {
+          if (isMounted && res?.data) {
+            setWeather(res.data);
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setWeather({
+              ...DEFAULT_WEATHER_DATA,
+              location: `${city}, Tamil Nadu`
+            });
+          }
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
+    }, 0);
+    return () => {
+      isMounted = false;
+      clearTimeout(t);
+    };
   }, [city]);
 
   const activeWeather = weather || DEFAULT_WEATHER_DATA;

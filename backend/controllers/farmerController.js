@@ -1,8 +1,8 @@
 import User from '../models/User.js';
+import { geocodeAddress } from '../utils/geocoder.js';
 
-// Haversine formula for distance calculation in kilometers
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
-  const R = 6371; // Earth radius in km
+  const R = 6371;
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
   const a =
@@ -10,38 +10,48 @@ const calculateDistance = (lat1, lon1, lat2, lon2) => {
     Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
     Math.sin(dLon / 2) * Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round((R * c) * 10) / 10; // Distance in km
+  return Math.round(R * c * 10) / 10;
 };
 
 export const getNearbyFarmers = async (req, res) => {
-  const { lat, lng, district, maxDistance } = req.query;
+  const { lat, lng, maxDistance } = req.query;
 
   try {
-    const userLat = lat ? parseFloat(lat) : 11.3410; // Default Erode lat
-    const userLng = lng ? parseFloat(lng) : 77.7172; // Default Erode lng
-    const maxDist = maxDistance ? parseFloat(maxDistance) : 50; // 50 km radius default
+    const userLat = lat ? parseFloat(lat) : 11.341;
+    const userLng = lng ? parseFloat(lng) : 77.7172;
+    const maxDist = maxDistance ? parseFloat(maxDistance) : 500;
 
-    const farmers = await User.find({ role: 'farmer' }).select('-password');
+    const farmers = await User.find({ role: 'farmer', accountStatus: { $ne: 'Suspended' } })
+      .select('name farmName phone address location isVerified');
 
-    const nearbyFarmers = farmers.map(farmer => {
-      const farmerLat = farmer.location?.coordinates?.lat || (11.34 + (Math.random() * 0.1 - 0.05));
-      const farmerLng = farmer.location?.coordinates?.lng || (77.71 + (Math.random() * 0.1 - 0.05));
-      const distance = calculateDistance(userLat, userLng, farmerLat, farmerLng);
+    const nearbyFarmers = (
+      await Promise.all(
+        farmers.map(async (farmer) => {
+          const resolved = await geocodeAddress({
+            location: farmer.location?.coordinates,
+            district: farmer.location?.district,
+            state: farmer.location?.state,
+            address: farmer.address
+          });
 
-      return {
-        _id: farmer._id,
-        name: farmer.name,
-        farmName: farmer.farmName || `${farmer.name}'s Organic Farm`,
-        phone: farmer.phone,
-        district: farmer.location?.district || 'Erode',
-        state: farmer.location?.state || 'Tamil Nadu',
-        isVerified: farmer.isVerified,
-        coordinates: { lat: farmerLat, lng: farmerLng },
-        distanceKm: distance
-      };
-    })
-    .filter(f => f.distanceKm <= maxDist)
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+          const distance = calculateDistance(userLat, userLng, resolved.lat, resolved.lng);
+
+          return {
+            _id: farmer._id,
+            name: farmer.name,
+            farmName: farmer.farmName || `${farmer.name}'s Organic Farm`,
+            phone: farmer.phone,
+            district: farmer.location?.district || 'Erode',
+            state: farmer.location?.state || 'Tamil Nadu',
+            isVerified: farmer.isVerified,
+            coordinates: { lat: resolved.lat, lng: resolved.lng },
+            distanceKm: distance
+          };
+        })
+      )
+    )
+      .filter((f) => f.distanceKm <= maxDist)
+      .sort((a, b) => a.distanceKm - b.distanceKm);
 
     res.status(200).json(nearbyFarmers);
   } catch (error) {

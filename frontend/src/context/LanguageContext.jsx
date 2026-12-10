@@ -32,7 +32,13 @@ const translations = {
     Dairy: 'Dairy',
     Seeds: 'Seeds',
     'Crop Care': 'Crop Care',
+    'Crop Protection': 'Crop Protection',
     'Farming Tools': 'Farming Tools',
+    Tools: 'Tools',
+    Irrigation: 'Irrigation',
+    'Farming Equip': 'Farming Equip',
+    Organic: 'Organic',
+    Specialty: 'Specialty',
     Fertilizers: 'Fertilizers',
 
     // Role Portals & Auth
@@ -88,8 +94,14 @@ const translations = {
     seconds: 's',
     didNotReceiveCode: "Didn't receive the email code?",
     returnToSignIn: 'Return to Sign In',
-    otpExpiresNotice: 'Code expires in 10 minutes. Single-use only.',
+    otpExpiresNotice: 'Code expires in 5 minutes. Single-use only.',
     otpLengthError: 'Please enter the complete 6-digit verification code.',
+    forgotPassword: 'Forgot Password?',
+    resetPassword: 'Reset Password',
+    wishlist: 'Wishlist',
+    myProfile: 'My Profile',
+    notifications: 'Notifications',
+    customerSupport: 'Help & Support',
 
     // Home & Hero
     heroTitle: 'From Farmer to Your Table',
@@ -169,6 +181,7 @@ const translations = {
     Returned: 'Returned',
 
     // Dashboards
+    farmerDashboard: 'Farmer Portal',
     farmerDashboardTitle: 'Farmer Produce & Sales Hub',
     totalRevenue: 'Total Revenue',
     activeListings: 'Active Produce Listings',
@@ -187,6 +200,8 @@ const translations = {
 
     // AI Chatbot
     aiAssistant: 'FarmConnect AI Assistant',
+    aiChatbot: 'FarmConnect AI',
+    chatPlaceholder: 'Ask about crops, prices, weather...',
     askAboutFarming: 'Ask about crops, prices, weather...',
     send: 'Send',
     botDisclaimer: 'AI advice is powered by agricultural intelligence models.',
@@ -210,7 +225,41 @@ const translations = {
     success: 'Success',
     confirm: 'Confirm',
     cancel: 'Cancel',
-    noData: 'No data found'
+    noData: 'No data found',
+    portalsAndHubs: 'Portals & Hubs',
+    footerGuaranteeDesc: 'Zero middlemen commission ensures fresh produce at fair and transparent prices.',
+    landingBadge: '100% Direct Farmer Marketplace',
+    landingTitleLine1: 'Fresh Farm Produce,',
+    landingTitleLine2: 'Direct to Your Table.',
+    landingDesc:
+      'Empowering hardworking Indian agriculturists with zero middleman deductions. Log in or register to shop certified organic harvests, manage farmer listings, or track live GPS deliveries.',
+    verifiedGrowers: 'Verified Growers',
+    verifiedGrowersDesc: '100% verified farmers with authentic produce guarantees.',
+    liveGpsTracking: 'Live GPS Tracking',
+    liveGpsTrackingDesc: 'Map-based pickup & dropoff routes with accurate minute-by-minute ETA.',
+    fairFarmPricing: 'Fair Farm Pricing',
+    fairFarmPricingDesc: 'Zero commission cuts. Maximum earnings straight to farmers.',
+    secureOtpNotice: 'Secure OTP Activation',
+    panIndiaDelivery: 'Pan-India Farm Delivery',
+    chooseLoginPortal: 'Choose Login Portal',
+    signInTab: 'Sign In',
+    registerTab: 'Register',
+    createAccountTitle: 'Create an Account',
+    createAccountSubtitle: 'We will send a 6-digit OTP to verify your email.',
+    signInTitle: 'User Login Portal',
+    signInSubtitle: 'Sign in to your customer or producer account.',
+    registerFree: 'Register for free',
+    needAccount: 'Need an account?',
+    portalUserShort: 'User',
+    portalFarmerShort: 'Farmer',
+    portalDeliveryShort: 'Delivery',
+    portalAdminShort: 'Admin',
+    signInButton: 'Sign In to FarmConnect',
+    registeringAs: 'I am registering as a:',
+    customerBuyer: 'Customer / Buyer',
+    farmerSeller: 'Farmer / Seller',
+    verifyEmailOtpBtn: 'Verify Email with OTP',
+    passwordConfirmShort: 'Confirm'
   },
 
   ta: {
@@ -244,7 +293,13 @@ const translations = {
     Dairy: 'பால் பொருட்கள்',
     Seeds: 'விதைகள்',
     'Crop Care': 'பயிர் பாதுகாப்பு',
+    'Crop Protection': 'பயிர் பாதுகாப்பு',
     'Farming Tools': 'விவசாய கருவிகள்',
+    Tools: 'கருவிகள்',
+    Irrigation: 'நீர்ப்பாசனம்',
+    'Farming Equip': 'பண்ணை உபகரணங்கள்',
+    Organic: 'இயற்கை பொருட்கள்',
+    Specialty: 'சிறப்பு பொருட்கள்',
     Fertilizers: 'உரங்கள்',
 
     // Role Portals & Auth
@@ -300,8 +355,14 @@ const translations = {
     seconds: 'விநாடிகள்',
     didNotReceiveCode: 'மின்னஞ்சல் குறியீடு கிடைக்கவில்லையா?',
     returnToSignIn: 'உள்நுழைவுக்குத் திரும்பு',
-    otpExpiresNotice: 'குறியீடு 10 நிமிடங்களில் காலாவதியாகும். ஒரு முறை மட்டுமே பயன்படுத்த முடியும்.',
+    otpExpiresNotice: 'குறியீடு 5 நிமிடங்களில் காலாவதியாகும். ஒரு முறை மட்டுமே பயன்படுத்த முடியும்.',
     otpLengthError: 'முழுமையான 6 இலக்க சரிபார்ப்புக் குறியீட்டை உள்ளிடவும்.',
+    forgotPassword: 'கடவுச்சொல் மறந்துவிட்டதா?',
+    resetPassword: 'கடவுச்சொல்லை மீட்டமைக்கவும்',
+    wishlist: 'விருப்பப்பட்டியல்',
+    myProfile: 'என் சுயவிவரம்',
+    notifications: 'அறிவிப்புகள்',
+    customerSupport: 'உதவி & ஆதரவு',
 
     // Home & Hero
     heroTitle: 'விவசாயியிடமிருந்து உங்கள் மேசைக்கு',
@@ -381,6 +442,7 @@ const translations = {
     Returned: 'திரும்பப் பெறப்பட்டது',
 
     // Dashboards
+    farmerDashboard: 'விவசாயி தளம்',
     farmerDashboardTitle: 'விவசாயி விற்பனை & உற்பத்தி மையம்',
     totalRevenue: 'மொத்த வருமானம்',
     activeListings: 'செயலில் உள்ள விளைபொருட்கள்',
@@ -399,6 +461,8 @@ const translations = {
 
     // AI Chatbot
     aiAssistant: 'FarmConnect AI விவசாய உதவியாளர்',
+    aiChatbot: 'FarmConnect AI உதவியாளர்',
+    chatPlaceholder: 'பயிர்கள், விலைகள், வானிலை பற்றி கேளுங்கள்...',
     askAboutFarming: 'பயிர்கள், விலைகள், வானிலை பற்றி கேளுங்கள்...',
     send: 'அனுப்பு',
     botDisclaimer: 'AI பரிந்துரைகள் விவசாய நுண்ணறிவு மாதிரிகளால் இயக்கப்படுகின்றன.',
@@ -422,7 +486,41 @@ const translations = {
     success: 'வெற்றி',
     confirm: 'உறுதிப்படுத்து',
     cancel: 'ரத்து செய்',
-    noData: 'தரவு எதுவும் இல்லை'
+    noData: 'தரவு எதுவும் இல்லை',
+    portalsAndHubs: 'தளங்கள் & மையங்கள்',
+    footerGuaranteeDesc: 'பூஜ்ய இடைத்தரகர் கமிஷன் மூலம் புதிய விளைபொருட்கள் நியாயமான விலையில் கிடைக்கின்றன.',
+    landingBadge: '100% நேரடி விவசாயி சந்தை',
+    landingTitleLine1: 'புதிய பண்ணை விளைபொருட்கள்,',
+    landingTitleLine2: 'நேரடியாக உங்கள் மேசைக்கு.',
+    landingDesc:
+      'இடைத்தரகர் கழிவின்றி இந்திய விவசாயிகளை வலுப்படுத்துகிறது. இயற்கை விளைபொருட்களை வாங்க, பண்ணை பட்டியல்களை நிர்வகிக்க அல்லது நேரடி GPS டெலிவரியை கண்காணிக்க உள்நுழையவும்.',
+    verifiedGrowers: 'சரிபார்க்கப்பட்ட விவசாயிகள்',
+    verifiedGrowersDesc: 'நம்பகமான தரத்துடன் கூடிய 100% சரிபார்க்கப்பட்ட விவசாயிகள்.',
+    liveGpsTracking: 'நேரடி GPS கண்காணிப்பு',
+    liveGpsTrackingDesc: 'பண்ணையிலிருந்து உங்கள் இல்லம் வரை துல்லியமான வழி & வருகை நேரம்.',
+    fairFarmPricing: 'நியாயமான பண்ணை விலை',
+    fairFarmPricingDesc: 'கமிஷன் கழிவு இல்லை. முழு வருமானம் நேரடியாக விவசாயிகளுக்கு.',
+    secureOtpNotice: 'பாதுகாப்பான OTP செயல்பாடு',
+    panIndiaDelivery: 'இந்தியா முழுவதும் பண்ணை டெலிவரி',
+    chooseLoginPortal: 'உள்நுழைவு தளத்தைத் தேர்ந்தெடுக்கவும்',
+    signInTab: 'உள்நுழைக',
+    registerTab: 'பதிவு செய்',
+    createAccountTitle: 'புதிய கணக்கை உருவாக்கவும்',
+    createAccountSubtitle: 'மின்னஞ்சலை சரிபார்க்க 6 இலக்க OTP அனுப்பப்படும்.',
+    signInTitle: 'பயனர் உள்நுழைவு தளம்',
+    signInSubtitle: 'உங்கள் வாடிக்கையாளர் அல்லது விவசாயி கணக்கில் உள்நுழையவும்.',
+    registerFree: 'இலவசமாக பதிவு செய்க',
+    needAccount: 'கணக்கு தேவையா?',
+    portalUserShort: 'பயனர்',
+    portalFarmerShort: 'விவசாயி',
+    portalDeliveryShort: 'டெலிவரி',
+    portalAdminShort: 'நிர்வாகி',
+    signInButton: 'FarmConnect-இல் உள்நுழைக',
+    registeringAs: 'நான் பதிவு செய்யும் வகை:',
+    customerBuyer: 'வாடிக்கையாளர் / வாங்குபவர்',
+    farmerSeller: 'விவசாயி / விற்பனையாளர்',
+    verifyEmailOtpBtn: 'OTP மூலம் மின்னஞ்சலை சரிபார்க்கவும்',
+    passwordConfirmShort: 'உறுதிப்படுத்து'
   }
 };
 

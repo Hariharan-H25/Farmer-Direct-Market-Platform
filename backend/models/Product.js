@@ -6,13 +6,7 @@ const productSchema = mongoose.Schema({
   category: { 
     type: String, 
     required: true,
-    enum: [
-      // Farm Produce
-      'Vegetables', 'Fruits', 'Spices', 'Grains', 'Dairy',
-      // Agricultural Inputs (Seeds, Tools, Nutrition)
-      'Seeds', 'Crop Protection', 'Fertilizers', 'Tools',
-      'Irrigation', 'Farming Equip', 'Organic', 'Specialty'
-    ] 
+    trim: true
   },
   price: { type: Number, required: true },
   originalPrice: { type: Number }, // for discount display
@@ -33,14 +27,21 @@ const productSchema = mongoose.Schema({
     enum: ['Available', 'Out of Stock', 'Seasonal'], 
     default: 'Available' 
   },
+  approvalStatus: {
+    type: String,
+    enum: ['Pending', 'Approved', 'Rejected'],
+    default: 'Approved'
+  },
+  rejectionReason: { type: String, default: '' },
   reviews: [{
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    rating: { type: Number, required: true },
+    rating: { type: Number, required: true, min: 1, max: 5 },
     comment: { type: String },
-    date: { type: Date, default: new Date() }
+    verifiedPurchase: { type: Boolean, default: false },
+    date: { type: Date, default: Date.now }
   }],
   averageRating: { type: Number, default: 0 },
-  createdAt: { type: Date, default: new Date() }
+  createdAt: { type: Date, default: Date.now }
 });
 
 // Compound and text indexes for performance optimization

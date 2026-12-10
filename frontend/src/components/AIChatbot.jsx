@@ -31,11 +31,30 @@ const AIChatbot = () => {
   const [messages, setMessages] = useState([
     {
       role: 'bot',
+      isWelcome: true,
       text: lang === 'ta'
         ? 'வணக்கம்! நான் உங்கள் FarmConnect AI பண்ணை உதவியாளர். விதைகள், பயிர் நோய்கள், வானிலை மற்றும் இன்றைய சந்தை விலைகள் குறித்து என்னிடம் கேளுங்கள்! 🌾'
         : 'Hello! I am your FarmConnect AI Assistant. Ask me about crops, Mandi prices, pest remedies, weather, or selling produce! 🌾'
     }
   ]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.isWelcome
+            ? {
+                ...m,
+                text: lang === 'ta'
+                  ? 'வணக்கம்! நான் உங்கள் FarmConnect AI பண்ணை உதவியாளர். விதைகள், பயிர் நோய்கள், வானிலை மற்றும் இன்றைய சந்தை விலைகள் குறித்து என்னிடம் கேளுங்கள்! 🌾'
+                  : 'Hello! I am your FarmConnect AI Assistant. Ask me about crops, Mandi prices, pest remedies, weather, or selling produce! 🌾'
+              }
+            : m
+        )
+      );
+    }, 0);
+    return () => clearTimeout(t);
+  }, [lang]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [lastFailedQuery, setLastFailedQuery] = useState(null);
@@ -233,14 +252,14 @@ const AIChatbot = () => {
           </div>
 
           {/* Quick Prompts Bar */}
-          <div className="px-3 py-2 flex gap-1.5 overflow-x-auto no-scrollbar border-t border-white/10 bg-gray-950/40">
+          <div className="px-3 py-2 flex flex-wrap gap-1.5 border-t border-white/10 bg-gray-950/60">
             {quickPrompts.map((p, i) => (
               <button
                 key={i}
                 type="button"
                 onClick={() => sendQuery(p)}
                 disabled={loading}
-                className="shrink-0 px-2.5 py-1 text-[11px] bg-white/10 hover:bg-emerald-700/60 text-gray-200 hover:text-white rounded-full border border-white/15 transition-all disabled:opacity-50"
+                className="px-2.5 py-1 text-[11px] bg-white/10 hover:bg-emerald-700/60 text-gray-200 hover:text-white rounded-full border border-white/15 transition-all disabled:opacity-50"
               >
                 {p}
               </button>

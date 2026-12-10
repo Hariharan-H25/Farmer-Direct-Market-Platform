@@ -10,10 +10,18 @@ const userSchema = mongoose.Schema({
     enum: ['buyer', 'customer', 'farmer', 'delivery', 'admin'], 
     default: 'buyer' 
   },
-  // Farmer & Buyer profile fields
+  // Farmer, Buyer & Delivery profile fields
   address: { type: String },
   farmName: { type: String },
   produceImage: { type: String },
+  profileImage: { type: String, default: '' },
+  tokenVersion: { type: Number, default: 0 },
+  deliveryDetails: {
+    vehicleType: { type: String, default: 'Two-Wheeler' },
+    vehicleNumber: { type: String, default: '' },
+    serviceZone: { type: String, default: '' },
+    isAvailable: { type: Boolean, default: true }
+  },
   location: {
     district: { type: String },
     state: { type: String },

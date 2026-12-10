@@ -4,7 +4,7 @@ import { signIn } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { 
-  ShoppingBag, Sprout, Truck, Mail, Lock, 
+  ShoppingBag, Sprout, Truck, ShieldCheck, Mail, Lock, 
   LogIn, Loader2, AlertCircle, ArrowRight, CheckCircle2 
 } from 'lucide-react';
 
@@ -50,7 +50,9 @@ const Login = () => {
       setTimeout(() => handleRoleRedirect(userRole), 600);
     } catch (err) {
       if (err.response?.data?.unverified) {
-        navigate(`/verify-otp?email=${encodeURIComponent(formData.email.trim())}`);
+        navigate(`/verify-otp?email=${encodeURIComponent(formData.email.trim())}`, {
+          state: { fromLogin: true, email: formData.email.trim() }
+        });
       } else if (err.code === 'ERR_NETWORK') {
         setError('Cannot reach backend server. Please verify network connectivity.');
       } else if (err.response?.status === 403) {
@@ -93,6 +95,16 @@ const Login = () => {
       color: 'sky',
       bgLight: 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800/80',
       textColor: 'text-sky-700 dark:text-sky-300'
+    },
+    {
+      title: t('adminPortal'),
+      loginText: t('adminLogin'),
+      desc: t('adminDesc'),
+      route: '/admin-login',
+      icon: ShieldCheck,
+      color: 'red',
+      bgLight: 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/80',
+      textColor: 'text-red-700 dark:text-red-300'
     }
   ];
 
@@ -113,8 +125,8 @@ const Login = () => {
           </p>
         </div>
 
-        {/* 3 Dedicated Portal Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* 4 Dedicated Portal Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {portalCards.map((portal) => {
             const IconComponent = portal.icon;
             return (
@@ -220,6 +232,12 @@ const Login = () => {
               )}
             </button>
           </form>
+
+          <div className="text-center">
+            <Link to="/forgot-password" className="text-xs font-bold text-primary dark:text-emerald-400 hover:underline">
+              {t('forgotPassword')}
+            </Link>
+          </div>
 
           <div className="text-center pt-2 border-t border-gray-100 dark:border-gray-800 text-xs text-gray-500 dark:text-gray-400">
             <p>

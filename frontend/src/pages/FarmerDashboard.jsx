@@ -1,83 +1,103 @@
-import { useState, useEffect, useCallback } from 'react';
-import { 
-  Sprout, Plus, Minus, Trash2, ShoppingBag, CheckCircle, 
-  Clock, User, Phone, MapPin, DollarSign, 
-  Package, PlusCircle, Loader2, Download
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Sprout, Plus, Minus, Trash2, ShoppingBag, CheckCircle,
+  Clock, User, Phone, MapPin, DollarSign, Package, PlusCircle,
+  Loader2, Download, Camera, Upload, Edit3, Star, Truck, X, XCircle, BarChart3
 } from 'lucide-react';
-import { fetchProducts, createProduct, deleteProduct, updateProductStock, fetchOrders, downloadSalesReportCSV, updateOrderStatus } from '../api';
+import {
+  fetchProducts,
+  fetchCategories,
+  createProduct,
+  updateProduct,
+  deleteProduct,
+  updateProductStock,
+  fetchFarmerOrders,
+  fetchFarmerStats,
+  fetchFarmerReviews,
+  fetchOrderTracking,
+  downloadSalesReportCSV,
+  updateOrderStatus,
+  resolveMediaUrl
+} from '../api';
+import { useAuth } from '../context/AuthContext';
+import CameraCapture from '../components/CameraCapture';
+import DeliveryMap from '../components/DeliveryMap';
 import socket from '../socket';
 
-const categoryPresets = {
-  Vegetables: [
-    { name: 'Red Tomatoes', url: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Orange Carrots', url: 'https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Fresh Spinach', url: 'https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&q=80&w=800' },
-  ],
-  Fruits: [
-    { name: 'Alphonso Mangoes', url: 'https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Red Strawberries', url: 'https://images.unsplash.com/photo-1464965911861-746a04b4bca6?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Nagpur Oranges', url: 'https://images.unsplash.com/photo-1582979512210-99b6a53386f9?auto=format&fit=crop&q=80&w=800' },
-  ],
-  Spices: [
-    { name: 'Turmeric Powder', url: 'https://images.unsplash.com/photo-1615485925600-97237c4fc1ec?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Black Pepper', url: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Cinnamon Sticks', url: 'https://images.unsplash.com/photo-1559196307-e81880e6fc85?auto=format&fit=crop&q=80&w=800' },
-  ],
-  Grains: [
-    { name: 'Basmati Rice', url: 'https://images.unsplash.com/photo-1536304929831-ee1ca9d44906?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Whole Wheat', url: 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Organic Quinoa', url: 'https://images.unsplash.com/photo-1586201375761-83865001e8ac?auto=format&fit=crop&q=80&w=800' },
-  ],
-  Dairy: [
-    { name: 'Cow Milk', url: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Homemade Ghee', url: 'https://images.unsplash.com/photo-1588195538326-c5b1e9f80a1b?auto=format&fit=crop&q=80&w=800' },
-    { name: 'Fresh Paneer', url: 'https://images.unsplash.com/photo-1631452180519-c014fe946bc0?auto=format&fit=crop&q=80&w=800' },
-  ]
+const FALLBACK_CATEGORIES = [
+  'Vegetables', 'Fruits', 'Spices', 'Grains', 'Dairy',
+  'Seeds', 'Fertilizers', 'Crop Protection', 'Irrigation', 'Tools', 'Farming Equip', 'Organic', 'Specialty'
+];
+
+const EMPTY_FORM = {
+  name: '',
+  category: 'Vegetables',
+  price: '',
+  originalPrice: '',
+  unit: 'kg',
+  quantity: '',
+  brand: '',
+  location: '',
+  status: 'Available',
+  description: '',
+  imageUrl: ''
 };
 
 const FarmerDashboard = () => {
-  const userProfile = JSON.parse(localStorage.getItem('profile'));
-  const farmer = userProfile?.result;
-  const farmerId = farmer?._id;
+  const { userResult } = useAuth();
+  const farmerId = userResult?._id;
 
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [activeTab, setActiveTab] = useState('inventory');
+  const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
+  const [farmerStats, setFarmerStats] = useState(null);
+  const [reviews, setReviews] = useState([]);
+  const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' | 'add' | 'orders' | 'analytics' | 'reviews'
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState({ type: '', text: '' });
 
-  // New Product Form State
-  const [newProduct, setNewProduct] = useState({
-    name: '',
-    category: 'Vegetables',
-    price: '',
-    unit: 'kg',
-    quantity: '',
-    description: '',
-    image: categoryPresets.Vegetables[0].url
-  });
-  const [selectedPresetUrl, setSelectedPresetUrl] = useState(categoryPresets.Vegetables[0].url);
+  // Add / Edit Product Form
+  const [editingProductId, setEditingProductId] = useState(null);
+  const [productForm, setProductForm] = useState(EMPTY_FORM);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [previewUrls, setPreviewUrls] = useState([]);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const objectUrlsRef = useRef([]);
+
+  // Delivery Tracking Modal for Farmer Orders
+  const [trackingOrder, setTrackingOrder] = useState(null);
+
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
+    if (!farmerId) return;
     try {
       setLoading(true);
-      const [productsRes, ordersRes] = await Promise.all([
-        fetchProducts({ farmer: farmerId }),
-        fetchOrders().catch(() => ({ data: [] }))
+      const [productsRes, ordersRes, catsRes, statsRes, reviewsRes] = await Promise.all([
+        fetchProducts({ farmer: farmerId, includeUnapproved: true }).catch(() => ({ data: [] })),
+        fetchFarmerOrders().catch(() => ({ data: [] })),
+        fetchCategories().catch(() => ({ data: [] })),
+        fetchFarmerStats().catch(() => ({ data: null })),
+        fetchFarmerReviews().catch(() => ({ data: [] }))
       ]);
 
-      setProducts(productsRes.data || []);
-      
-      const allOrders = ordersRes.data || [];
-      const farmerFilteredOrders = allOrders.filter(order => 
-        order.items.some(item => {
-          const itemFarmerId = item.farmer?._id || item.farmer;
-          return itemFarmerId === farmerId;
-        })
-      );
-      setOrders(farmerFilteredOrders);
-    } catch (err) {
-      console.error("Failed to load farmer dashboard statistics", err);
+      const rawProds = productsRes.data;
+      setProducts(Array.isArray(rawProds) ? rawProds : rawProds?.products || []);
+      setOrders(Array.isArray(ordersRes.data) ? ordersRes.data : []);
+      if (Array.isArray(catsRes.data) && catsRes.data.length > 0) {
+        setCategories(Array.from(new Set([...catsRes.data.map((c) => c.name), ...FALLBACK_CATEGORIES])));
+      }
+      setFarmerStats(statsRes.data || null);
+      setReviews(Array.isArray(reviewsRes.data) ? reviewsRes.data : []);
+    } catch {
+      setFeedback({ type: 'error', text: 'Failed to load farmer dashboard data.' });
     } finally {
       setLoading(false);
     }
@@ -87,118 +107,180 @@ const FarmerDashboard = () => {
 
   useEffect(() => {
     if (!farmerId) return;
-    let ignore = false;
-    (async () => {
-      try {
-        const [productsRes, ordersRes] = await Promise.all([
-          fetchProducts({ farmer: farmerId }),
-          fetchOrders().catch(() => ({ data: [] }))
-        ]);
-        if (!ignore) {
-          setProducts(productsRes.data || []);
-          const allOrders = ordersRes.data || [];
-          const farmerFilteredOrders = allOrders.filter(order => 
-            order.items.some(item => {
-              const itemFarmerId = item.farmer?._id || item.farmer;
-              return itemFarmerId === farmerId;
-            })
-          );
-          setOrders(farmerFilteredOrders);
-          setLoading(false);
-        }
-      } catch (err) {
-        if (!ignore) {
-          console.error("Failed to load farmer dashboard statistics", err);
-          setLoading(false);
-        }
-      }
-    })();
-
-    // Socket.IO real-time event listeners
+    const initTimer = setTimeout(loadData, 0);
     socket.emit('join_farmer_room', farmerId);
 
     const handleOrderPlaced = (newOrder) => {
-      const isForThisFarmer = newOrder?.items?.some(item => (item.farmer?._id || item.farmer) === farmerId);
+      const isForThisFarmer = newOrder?.items?.some((item) => (item.farmer?._id || item.farmer) === farmerId);
       if (isForThisFarmer) {
-        setOrders(prev => [newOrder, ...prev]);
-        setRealtimeToast(`🎉 New order received! Total: ₹${newOrder.totalAmount}`);
+        loadData();
+        setRealtimeToast(`New order received! Total: ₹${newOrder.totalAmount}`);
         setTimeout(() => setRealtimeToast(null), 6000);
       }
     };
 
     const handleProductStock = (updatedProduct) => {
       if ((updatedProduct?.farmer?._id || updatedProduct?.farmer) === farmerId) {
-        setProducts(prev => prev.map(p => p._id === updatedProduct._id ? updatedProduct : p));
+        setProducts((prev) => prev.map((p) => (p._id === updatedProduct._id ? updatedProduct : p)));
       }
     };
 
     socket.on('order_placed', handleOrderPlaced);
     socket.on('product_stock_updated', handleProductStock);
 
-    return () => { 
-      ignore = true; 
+    return () => {
+      clearTimeout(initTimer);
       socket.off('order_placed', handleOrderPlaced);
       socket.off('product_stock_updated', handleProductStock);
     };
-  }, [farmerId]);
+  }, [farmerId, loadData]);
+
+  const resetFormState = () => {
+    setEditingProductId(null);
+    setProductForm({
+      ...EMPTY_FORM,
+      location: userResult?.location?.district
+        ? `${userResult.location.district}, ${userResult.location.state || 'Tamil Nadu'}`
+        : ''
+    });
+    setSelectedFiles([]);
+    setPreviewUrls([]);
+  };
+
+  const startEditProduct = (prod) => {
+    setEditingProductId(prod._id);
+    setProductForm({
+      name: prod.name || '',
+      category: prod.category || 'Vegetables',
+      price: prod.price ?? '',
+      originalPrice: prod.originalPrice ?? '',
+      unit: prod.unit || 'kg',
+      quantity: prod.quantity ?? '',
+      brand: prod.brand || '',
+      location: prod.location || '',
+      status: prod.status || 'Available',
+      description: prod.description || '',
+      imageUrl: prod.image || ''
+    });
+    setSelectedFiles([]);
+    setPreviewUrls(
+      Array.isArray(prod.images) && prod.images.length > 0
+        ? prod.images.map((u) => resolveMediaUrl(u))
+        : prod.image
+        ? [resolveMediaUrl(prod.image)]
+        : []
+    );
+    setActiveTab('add');
+  };
+
+  const handleFilesSelected = (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 5);
+    if (files.length === 0) return;
+    const valid = files.filter((f) => f.type.startsWith('image/') && f.size <= 5 * 1024 * 1024);
+    if (valid.length !== files.length) {
+      setFeedback({ type: 'error', text: 'Only JPG/PNG/WEBP images under 5MB are allowed.' });
+    }
+    const urls = valid.map((f) => {
+      const u = URL.createObjectURL(f);
+      objectUrlsRef.current.push(u);
+      return u;
+    });
+    setSelectedFiles(valid);
+    setPreviewUrls(urls);
+    e.target.value = '';
+  };
+
+  const handleCameraCaptured = (file, url) => {
+    objectUrlsRef.current.push(url);
+    setSelectedFiles((prev) => [file, ...prev].slice(0, 5));
+    setPreviewUrls((prev) => [url, ...prev].slice(0, 5));
+  };
 
   const handleStockUpdate = async (id, currentQty, delta) => {
     const newQty = Math.max(0, currentQty + delta);
     try {
-      await updateProductStock(id, newQty);
-      // Local updates for responsiveness
-      setProducts(prev => prev.map(p => p._id === id ? { ...p, quantity: newQty } : p));
+      const { data } = await updateProductStock(id, newQty);
+      setProducts((prev) => prev.map((p) => (p._id === id ? data : p)));
     } catch (err) {
-      console.error("Failed to update stock level", err);
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to update stock.' });
     }
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm("Are you sure you want to delete this product listing?")) {
-      try {
-        await deleteProduct(id);
-        setProducts(prev => prev.filter(p => p._id !== id));
-      } catch (err) {
-        console.error("Failed to delete product listing", err);
-      }
+    if (!window.confirm('Are you sure you want to delete this product listing?')) return;
+    try {
+      await deleteProduct(id);
+      setProducts((prev) => prev.filter((p) => p._id !== id));
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to delete product.' });
     }
   };
 
-  const handleCreateProduct = async (e) => {
+  const handleSubmitProduct = async (e) => {
     e.preventDefault();
     setSubmitting(true);
+    setFeedback({ type: '', text: '' });
+
     try {
-      // Create product model
-      await createProduct(newProduct);
-      setNewProduct({
-        name: '',
-        category: 'Vegetables',
-        price: '',
-        unit: 'kg',
-        quantity: '',
-        description: '',
-        image: categoryPresets.Vegetables[0].url
-      });
-      // reload
+      const fd = new FormData();
+      fd.append('name', productForm.name.trim());
+      fd.append('category', productForm.category);
+      fd.append('price', String(productForm.price));
+      if (productForm.originalPrice) fd.append('originalPrice', String(productForm.originalPrice));
+      fd.append('unit', productForm.unit);
+      fd.append('quantity', String(productForm.quantity));
+      if (productForm.brand) fd.append('brand', productForm.brand.trim());
+      if (productForm.location) fd.append('location', productForm.location.trim());
+      fd.append('status', productForm.status);
+      fd.append('description', productForm.description.trim());
+
+      if (selectedFiles.length > 0) {
+        selectedFiles.forEach((f) => fd.append('images', f));
+      } else if (productForm.imageUrl.trim()) {
+        fd.append('image', productForm.imageUrl.trim());
+      }
+
+      if (editingProductId) {
+        await updateProduct(editingProductId, fd);
+        setFeedback({ type: 'success', text: 'Product updated successfully!' });
+      } else {
+        await createProduct(fd);
+        setFeedback({ type: 'success', text: 'New product listed to marketplace!' });
+      }
+
+      resetFormState();
       await loadData();
       setActiveTab('inventory');
     } catch (err) {
-      console.error("Product listing creation failed", err);
-      alert("Failed to list product. Please try again.");
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to save product.' });
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Calculations for analytics
-  const totalEarnings = orders.reduce((sum, order) => {
-    const farmerItemsTotal = order.items
-      .filter(item => (item.farmer?._id || item.farmer) === farmerId)
-      .reduce((s, item) => s + (item.price * item.quantity), 0);
-    return sum + farmerItemsTotal;
-  }, 0);
+  const handleOrderStatusUpdate = async (orderId, deliveryStatus, withPromptReason = false) => {
+    let reason = '';
+    if (withPromptReason) {
+      const input = window.prompt('Reason for rejecting/cancelling this order:', 'Produce out of stock');
+      if (input === null) return;
+      reason = input;
+    }
+    try {
+      await updateOrderStatus(orderId, { deliveryStatus, reason });
+      await loadData();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to update order status.' });
+    }
+  };
 
-  const activeOrdersCount = orders.filter(o => o.deliveryStatus === 'Processing').length;
+  const handleTrackOrder = async (orderId) => {
+    try {
+      const { data } = await fetchOrderTracking(orderId);
+      setTrackingOrder(data);
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Unable to load tracking map.' });
+    }
+  };
 
   const handleDownloadCSV = async () => {
     try {
@@ -210,538 +292,595 @@ const FarmerDashboard = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      URL.revokeObjectURL(url);
     } catch (err) {
-      alert("Failed to export sales CSV: " + (err.response?.data?.message || err.message));
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'CSV export failed.' });
     }
   };
 
+  const totalEarnings = orders.reduce((sum, order) => {
+    if (
+      order.deliveryStatus === 'Cancelled' ||
+      order.deliveryStatus === 'Returned' ||
+      order.paymentStatus === 'Failed'
+    ) {
+      return sum;
+    }
+    const farmerItemsTotal = (order.items || [])
+      .filter((item) => (item.farmer?._id || item.farmer) === farmerId)
+      .reduce((s, item) => s + item.price * item.quantity, 0);
+    return sum + farmerItemsTotal;
+  }, 0);
+
+  const activeOrdersCount = orders.filter((o) =>
+    [
+      'Pending',
+      'Confirmed',
+      'Farmer Preparing',
+      'Processing',
+      'Packed',
+      'Pickup Pending',
+      'Picked Up',
+      'Shipped',
+      'Out for Delivery'
+    ].includes(o.deliveryStatus)
+  ).length;
+
   return (
-    <div className="min-h-screen bg-[#f8fafc]/50 p-4 md:p-10 space-y-12">
+    <div className="min-h-screen bg-gray-50 dark:bg-slate-950 p-4 md:p-10 space-y-8 transition-colors">
       {realtimeToast && (
-        <div className="fixed top-20 right-8 z-50 bg-emerald-600 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300 font-bold border border-emerald-400">
-          <CheckCircle size={24} className="shrink-0 animate-bounce" />
+        <div className="fixed top-20 right-6 z-50 bg-emerald-600 text-white px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 font-bold text-sm">
+          <CheckCircle size={20} />
           <span>{realtimeToast}</span>
         </div>
       )}
-      <div className="max-w-7xl mx-auto space-y-8">
-        
-        {/* Quote Hero Banner */}
-        <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-r from-emerald-800 to-green-700 p-8 md:p-12 text-white shadow-xl shadow-emerald-900/10">
-          <div className="absolute top-0 right-0 -translate-y-12 translate-x-12 opacity-10">
-            <Sprout size={360} />
-          </div>
-          <div className="relative z-10 space-y-6 max-w-4xl">
-            <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md border border-white/10 px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider">
-              <Sprout size={14} className="text-emerald-300 animate-pulse" />
-              Farmer Producer Portal
-            </div>
-            
-            <div className="space-y-4">
-              <h1 className="text-3xl md:text-5xl font-black leading-tight font-outfit" style={{ lineHeight: '1.3' }}>
-                "உழவன் சேற்றில் கால் வைத்தால் தான், <br className="hidden md:block"/> நாம் சோற்றில் கை வைக்க முடியும்."
-              </h1>
-              <p className="text-xl md:text-2xl font-medium text-emerald-100 italic">
-                "Only if the farmer puts his feet in the mud, can we put our hands in our food."
-              </p>
-            </div>
 
-            <div className="pt-4 border-t border-white/20 flex flex-wrap gap-6 items-center">
-              <div>
-                <span className="text-xs text-emerald-200 font-bold uppercase block tracking-wider">Farm Name</span>
-                <span className="font-bold text-lg">{farmer?.farmName || 'Verified Family Fields'}</span>
+      <div className="max-w-7xl mx-auto space-y-8">
+        {/* Hero Banner */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-800 to-green-700 p-6 md:p-10 text-white shadow-xl">
+          <div className="relative z-10 space-y-5 max-w-4xl">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md border border-white/10 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider">
+                <Sprout size={14} className="text-emerald-300" />
+                Farmer Producer Portal
               </div>
-              <div className="h-8 w-px bg-white/10 hidden sm:block"></div>
-              <div>
-                <span className="text-xs text-emerald-200 font-bold uppercase block tracking-wider">Location</span>
-                <span className="font-bold text-lg">{farmer?.location?.district}, {farmer?.location?.state}</span>
-              </div>
-              <div className="ml-auto">
-                <span className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
-                  farmer?.isVerified ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white animate-pulse'
+              <div className="flex items-center gap-2">
+                <Link to="/profile" className="bg-white/15 hover:bg-white/25 text-white text-xs font-bold px-3.5 py-2 rounded-xl border border-white/15">
+                  Edit Farm Profile &amp; Map
+                </Link>
+                <span className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black uppercase ${
+                  userResult?.isVerified ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'
                 }`}>
-                  {farmer?.isVerified ? <CheckCircle size={14} /> : <Clock size={14} />}
-                  {farmer?.isVerified ? 'Verified Farm' : 'Pending Verification'}
+                  {userResult?.isVerified ? <CheckCircle size={14} /> : <Clock size={14} />}
+                  {userResult?.isVerified ? 'Verified Farm' : 'Pending Verification'}
                 </span>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Stats Section */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex items-center gap-6">
-            <div className="bg-emerald-50 text-emerald-600 p-4 rounded-2xl">
-              <Sprout size={32} />
+            <div className="space-y-2">
+              <h1 className="text-2xl md:text-4xl font-black leading-tight text-white">
+                "உழவன் சேற்றில் கால் வைத்தால் தான், நாம் சோற்றில் கை வைக்க முடியும்."
+              </h1>
+              <p className="text-sm md:text-lg font-medium text-emerald-100 italic">
+                Manage harvest listings, capture real product photos via camera, process incoming orders, and track earnings.
+              </p>
             </div>
-            <div>
-              <span className="text-sm font-bold text-slate-400 uppercase tracking-wider block">My Listings</span>
-              <span className="text-3xl font-black text-slate-800">{products.length} Items</span>
-            </div>
-          </div>
 
-          <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex items-center gap-6">
-            <div className="bg-amber-50 text-amber-600 p-4 rounded-2xl">
-              <ShoppingBag size={32} />
-            </div>
-            <div>
-              <span className="text-sm font-bold text-slate-400 uppercase tracking-wider block">Active Orders</span>
-              <span className="text-3xl font-black text-slate-800">{activeOrdersCount} Pending</span>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex items-center gap-6">
-            <div className="bg-blue-50 text-blue-600 p-4 rounded-2xl">
-              <DollarSign size={32} />
-            </div>
-            <div>
-              <span className="text-sm font-bold text-slate-400 uppercase tracking-wider block">Total Earnings</span>
-              <span className="text-3xl font-black text-slate-800">₹{totalEarnings}</span>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex items-center gap-6">
-            <div className="bg-rose-50 text-rose-600 p-4 rounded-2xl">
-              <Package size={32} />
-            </div>
-            <div>
-              <span className="text-sm font-bold text-slate-400 uppercase tracking-wider block">Total Sales</span>
-              <span className="text-3xl font-black text-slate-800">{orders.length} Orders</span>
+            <div className="pt-3 border-t border-white/20 flex flex-wrap gap-6 items-center text-sm">
+              <div>
+                <span className="text-xs text-emerald-200 font-bold uppercase block">Farm Name</span>
+                <span className="font-bold">{userResult?.farmName || 'Family Farm'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-emerald-200 font-bold uppercase block">Location</span>
+                <span className="font-bold">{userResult?.location?.district || 'India'}, {userResult?.location?.state || 'Tamil Nadu'}</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Tab Selection & Export Bar */}
-        <div className="flex flex-wrap items-center justify-between border-b border-slate-200 gap-4">
-          <div className="flex gap-8">
-            <button 
-              onClick={() => setActiveTab('inventory')}
-              className={`pb-4 font-bold text-lg transition-colors relative cursor-pointer ${
-                activeTab === 'inventory' ? 'text-primary' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              My Listings ({products.length})
-              {activeTab === 'inventory' && <div className="absolute bottom-0 left-0 w-full h-1 bg-primary rounded-t-full" />}
-            </button>
-            <button 
-              onClick={() => setActiveTab('add')}
-              className={`pb-4 font-bold text-lg transition-colors relative cursor-pointer ${
-                activeTab === 'add' ? 'text-primary' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              List New Product
-              {activeTab === 'add' && <div className="absolute bottom-0 left-0 w-full h-1 bg-primary rounded-t-full" />}
-            </button>
-            <button 
-              onClick={() => setActiveTab('orders')}
-              className={`pb-4 font-bold text-lg transition-colors relative cursor-pointer ${
-                activeTab === 'orders' ? 'text-primary' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              Recent Orders ({orders.length})
-              {activeTab === 'orders' && <div className="absolute bottom-0 left-0 w-full h-1 bg-primary rounded-t-full" />}
-            </button>
+        {/* Real DB Stat Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-gray-200 dark:border-white/10 shadow-sm flex items-center gap-4">
+            <div className="bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 p-3.5 rounded-2xl"><Sprout size={28} /></div>
+            <div>
+              <span className="text-xs font-bold text-gray-400 uppercase block">My Listings</span>
+              <span className="text-2xl font-black text-gray-900 dark:text-white">{products.length}</span>
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-gray-200 dark:border-white/10 shadow-sm flex items-center gap-4">
+            <div className="bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400 p-3.5 rounded-2xl"><ShoppingBag size={28} /></div>
+            <div>
+              <span className="text-xs font-bold text-gray-400 uppercase block">Active Orders</span>
+              <span className="text-2xl font-black text-gray-900 dark:text-white">{activeOrdersCount}</span>
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-gray-200 dark:border-white/10 shadow-sm flex items-center gap-4">
+            <div className="bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 p-3.5 rounded-2xl"><DollarSign size={28} /></div>
+            <div>
+              <span className="text-xs font-bold text-gray-400 uppercase block">Net Earnings</span>
+              <span className="text-2xl font-black text-gray-900 dark:text-white">₹{totalEarnings}</span>
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-gray-200 dark:border-white/10 shadow-sm flex items-center gap-4">
+            <div className="bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400 p-3.5 rounded-2xl"><Package size={28} /></div>
+            <div>
+              <span className="text-xs font-bold text-gray-400 uppercase block">Total Orders</span>
+              <span className="text-2xl font-black text-gray-900 dark:text-white">{orders.length}</span>
+            </div>
+          </div>
+        </div>
+
+        {feedback.text && (
+          <div className={`p-4 rounded-2xl text-sm font-semibold flex justify-between items-center ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+              : 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
+          }`}>
+            <span>{feedback.text}</span>
+            <button onClick={() => setFeedback({ type: '', text: '' })}><X size={16} /></button>
+          </div>
+        )}
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap items-center justify-between border-b border-gray-200 dark:border-white/10 gap-4">
+          <div className="flex flex-wrap gap-4 sm:gap-7">
+            {[
+              { id: 'inventory', label: `My Listings (${products.length})` },
+              { id: 'add', label: editingProductId ? 'Edit Product' : 'Add Product' },
+              { id: 'orders', label: `Orders (${orders.length})` },
+              { id: 'analytics', label: 'Earnings & Reports' },
+              { id: 'reviews', label: `Reviews (${reviews.length})` }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  if (tab.id === 'add' && !editingProductId) resetFormState();
+                  setActiveTab(tab.id);
+                }}
+                className={`pb-3.5 font-bold text-sm sm:text-base transition-colors relative cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'text-primary dark:text-emerald-400'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+                {activeTab === tab.id && <div className="absolute bottom-0 left-0 w-full h-1 bg-primary dark:bg-emerald-400 rounded-t-full" />}
+              </button>
+            ))}
           </div>
 
-          <button 
+          <button
             onClick={handleDownloadCSV}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 rounded-xl font-bold text-sm transition-all mb-2 cursor-pointer shadow-sm"
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-xl font-bold text-xs mb-2 cursor-pointer"
           >
-            <Download size={16} /> Export Sales CSV
+            <Download size={15} /> Export Sales CSV
           </button>
         </div>
 
-        {/* Tabs Content */}
         {loading ? (
-          <div className="py-24 flex items-center justify-center gap-2">
+          <div className="py-20 flex items-center justify-center gap-2 text-gray-500">
             <Loader2 className="animate-spin text-primary" size={32} />
-            <span className="font-bold text-slate-500">Loading Dashboard details...</span>
+            <span className="font-bold">Loading Dashboard...</span>
           </div>
         ) : (
           <>
             {/* INVENTORY TAB */}
             {activeTab === 'inventory' && (
-              <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-100 overflow-hidden">
-                <div className="p-8 border-b border-slate-100 flex justify-between items-center flex-wrap gap-4">
+              <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-gray-200 dark:border-white/10 overflow-hidden">
+                <div className="p-6 border-b border-gray-100 dark:border-white/10 flex justify-between items-center flex-wrap gap-4">
                   <div>
-                    <h2 className="text-2xl font-black text-dark">Active Listings</h2>
-                    <p className="text-slate-400 font-medium text-sm mt-0.5">Edit inventory quantities or remove active listings.</p>
+                    <h2 className="text-xl font-black text-gray-900 dark:text-white">Active Farm Listings</h2>
+                    <p className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">Edit details, adjust stock, or upload new product photos.</p>
                   </div>
-                  <button 
-                    onClick={() => setActiveTab('add')}
-                    className="btn-primary"
+                  <button
+                    onClick={() => { resetFormState(); setActiveTab('add'); }}
+                    className="btn-primary text-xs py-2.5 px-4"
                   >
-                    <PlusCircle size={20} /> Add Product
+                    <PlusCircle size={16} /> Add Product
                   </button>
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className="bg-slate-50/50 text-slate-400 text-xs font-black uppercase tracking-widest border-b border-slate-100">
-                        <th className="px-8 py-5">Product Details</th>
-                        <th className="px-8 py-5">Category</th>
-                        <th className="px-8 py-5">Price</th>
-                        <th className="px-8 py-5">Stock Level</th>
-                        <th className="px-8 py-5 text-right">Actions</th>
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead className="bg-gray-50 dark:bg-slate-800 text-gray-500 dark:text-gray-400 text-xs font-black uppercase">
+                      <tr>
+                        <th className="px-6 py-4">Product</th>
+                        <th className="px-6 py-4">Category</th>
+                        <th className="px-6 py-4">Price</th>
+                        <th className="px-6 py-4">Stock Level</th>
+                        <th className="px-6 py-4">Approval</th>
+                        <th className="px-6 py-4 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-gray-100 dark:divide-white/10">
                       {products.map((p) => (
-                        <tr key={p._id} className="hover:bg-slate-50/30 transition-colors group">
-                          <td className="px-8 py-6">
-                            <div className="flex items-center gap-4">
-                              <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-50 shrink-0">
-                                <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
-                              </div>
+                        <tr key={p._id} className="hover:bg-gray-50/60 dark:hover:bg-slate-800/40">
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={resolveMediaUrl(p.image) || 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=200&fit=crop'}
+                                alt={p.name}
+                                className="w-14 h-14 rounded-xl object-cover bg-gray-100 shrink-0"
+                              />
                               <div>
-                                <span className="font-black text-slate-800 text-base leading-tight block">{p.name}</span>
-                                <span className="text-slate-400 font-medium text-xs mt-1 block truncate max-w-xs">{p.description}</span>
+                                <span className="font-bold text-gray-900 dark:text-white block">{p.name}</span>
+                                <span className="text-xs text-gray-400 block truncate max-w-xs">{p.description}</span>
                               </div>
                             </div>
                           </td>
-                          <td className="px-8 py-6">
-                            <span className="inline-block px-3 py-1 bg-emerald-50 text-emerald-600 rounded-lg text-xs font-bold">
+                          <td className="px-6 py-4">
+                            <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 rounded-lg text-xs font-bold">
                               {p.category}
                             </span>
                           </td>
-                          <td className="px-8 py-6 font-black text-slate-800 text-lg">
-                            ₹{p.price} <span className="text-xs text-slate-400 font-medium">/ {p.unit}</span>
+                          <td className="px-6 py-4 font-black text-gray-900 dark:text-white">
+                            ₹{p.price} <span className="text-xs text-gray-400 font-normal">/ {p.unit}</span>
                           </td>
-                          <td className="px-8 py-6">
-                            <div className="flex items-center gap-3">
-                              <button 
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-2">
+                              <button
                                 onClick={() => handleStockUpdate(p._id, p.quantity, -5)}
-                                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
                                 disabled={p.quantity <= 0}
+                                className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-slate-800 flex items-center justify-center text-gray-700 dark:text-gray-200 disabled:opacity-40 cursor-pointer"
                               >
-                                <Minus size={14} strokeWidth={3} />
+                                <Minus size={13} />
                               </button>
-                              <span className={`w-16 text-center font-black text-lg ${p.quantity === 0 ? 'text-rose-500' : 'text-slate-800'}`}>
-                                {p.quantity} <span className="text-xs font-bold text-slate-400 block">{p.unit}</span>
+                              <span className={`w-14 text-center font-black ${p.quantity === 0 ? 'text-red-500' : 'text-gray-900 dark:text-white'}`}>
+                                {p.quantity} {p.unit}
                               </span>
-                              <button 
+                              <button
                                 onClick={() => handleStockUpdate(p._id, p.quantity, 5)}
-                                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-slate-800 flex items-center justify-center text-gray-700 dark:text-gray-200 cursor-pointer"
                               >
-                                <Plus size={14} strokeWidth={3} />
+                                <Plus size={13} />
                               </button>
                             </div>
                           </td>
-                          <td className="px-8 py-6 text-right">
-                            <button 
-                              onClick={() => handleDelete(p._id)}
-                              className="p-3 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
-                              title="Delete Listing"
+                          <td className="px-6 py-4">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              p.approvalStatus === 'Rejected'
+                                ? 'bg-red-100 text-red-700'
+                                : p.approvalStatus === 'Pending'
+                                ? 'bg-amber-100 text-amber-700'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}>
+                              {p.approvalStatus || 'Approved'}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-right space-x-2">
+                            <button
+                              onClick={() => startEditProduct(p)}
+                              className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950 rounded-lg cursor-pointer"
+                              title="Edit Product"
                             >
-                              <Trash2 size={20} />
+                              <Edit3 size={16} />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(p._id)}
+                              className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg cursor-pointer"
+                              title="Delete Product"
+                            >
+                              <Trash2 size={16} />
                             </button>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-
                   {products.length === 0 && (
-                    <div className="py-24 text-center space-y-4 max-w-sm mx-auto">
-                      <div className="bg-emerald-50 text-emerald-600 p-6 rounded-full w-20 h-20 flex items-center justify-center mx-auto">
-                        <Sprout size={40} />
-                      </div>
-                      <h3 className="text-xl font-bold text-dark">No Products Listed</h3>
-                      <p className="text-slate-400">List your fresh farm produce so customers can view and buy them from the marketplace.</p>
-                      <button onClick={() => setActiveTab('add')} className="btn-primary mx-auto">List a Product Now</button>
+                    <div className="py-16 text-center space-y-3">
+                      <p className="text-gray-500 text-sm">You haven't listed any products yet.</p>
+                      <button onClick={() => { resetFormState(); setActiveTab('add'); }} className="btn-primary text-xs">
+                        Create Your First Listing
+                      </button>
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-            {/* LIST NEW PRODUCT TAB */}
+            {/* ADD / EDIT PRODUCT TAB */}
             {activeTab === 'add' && (
-              <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-100 overflow-hidden">
-                <div className="p-8 border-b border-slate-100">
-                  <h2 className="text-2xl font-black text-dark">List New Produce</h2>
-                  <p className="text-slate-400 font-medium text-sm mt-0.5">Add fresh fruits, vegetables, spices, or dairy to the market catalog.</p>
+              <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-gray-200 dark:border-white/10 overflow-hidden">
+                <div className="p-6 border-b border-gray-100 dark:border-white/10 flex justify-between items-center">
+                  <div>
+                    <h2 className="text-xl font-black text-gray-900 dark:text-white">
+                      {editingProductId ? 'Edit Product Listing' : 'Add New Farm Product'}
+                    </h2>
+                    <p className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">
+                      Upload photos from device or capture directly with live camera (max 5MB, JPG/PNG/WEBP).
+                    </p>
+                  </div>
+                  {editingProductId && (
+                    <button onClick={() => { resetFormState(); setActiveTab('inventory'); }} className="text-xs font-bold text-gray-500 underline cursor-pointer">
+                      Cancel Edit
+                    </button>
+                  )}
                 </div>
 
-                <form onSubmit={handleCreateProduct} className="p-8 md:p-10 space-y-8 max-w-4xl">
+                <form onSubmit={handleSubmitProduct} className="p-6 md:p-8 space-y-6 max-w-5xl">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    
-                    {/* Left details fields */}
-                    <div className="space-y-6">
-                      <div className="space-y-2">
-                        <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Product Name</label>
-                        <input 
-                          type="text" 
+                    <div className="space-y-4">
+                      <div>
+                        <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Product Name *</label>
+                        <input
+                          type="text"
                           required
-                          value={newProduct.name}
-                          onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
-                          placeholder="e.g. Red Vine Tomatoes" 
-                          className="input-field" 
+                          value={productForm.name}
+                          onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                          placeholder="e.g. Organic Red Tomatoes"
+                          className="input-field"
                         />
                       </div>
 
                       <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Category</label>
-                          <select 
-                            value={newProduct.category}
-                            onChange={(e) => {
-                              const cat = e.target.value;
-                              const defaultImg = categoryPresets[cat]?.[0]?.url || '';
-                              setSelectedPresetUrl(defaultImg);
-                              setNewProduct({ ...newProduct, category: cat, image: defaultImg });
-                            }}
-                            className="w-full px-4 py-3 bg-slate-50/50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-bold"
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Category *</label>
+                          <select
+                            value={productForm.category}
+                            onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
+                            className="input-field"
                           >
-                            <option value="Vegetables">Vegetables</option>
-                            <option value="Fruits">Fruits</option>
-                            <option value="Spices">Spices</option>
-                            <option value="Grains">Grains</option>
-                            <option value="Dairy">Dairy</option>
+                            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
                           </select>
                         </div>
-
-                        <div className="space-y-2">
-                          <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Unit of Sale</label>
-                          <select 
-                            value={newProduct.unit}
-                            onChange={(e) => setNewProduct({ ...newProduct, unit: e.target.value })}
-                            className="w-full px-4 py-3 bg-slate-50/50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-bold"
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Unit *</label>
+                          <select
+                            value={productForm.unit}
+                            onChange={(e) => setProductForm({ ...productForm, unit: e.target.value })}
+                            className="input-field"
                           >
-                            <option value="kg">Per kg</option>
-                            <option value="bundle">Per bundle</option>
-                            <option value="Liter">Per Liter</option>
-                            <option value="piece">Per piece</option>
-                            <option value="box">Per box</option>
-                            <option value="500g">Per 500g</option>
+                            {['kg', 'g', '500g', 'Liter', 'bundle', 'piece', 'box', 'pack', 'dozen', 'bottle'].map((u) => (
+                              <option key={u} value={u}>{u}</option>
+                            ))}
                           </select>
                         </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Price per Unit (₹)</label>
-                          <input 
-                            type="number" 
-                            required
-                            min="1"
-                            value={newProduct.price}
-                            onChange={(e) => setNewProduct({ ...newProduct, price: Number(e.target.value) })}
-                            placeholder="e.g. 40" 
-                            className="input-field" 
-                          />
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Initial Stock Qty</label>
-                          <input 
-                            type="number" 
-                            required
-                            min="1"
-                            value={newProduct.quantity}
-                            onChange={(e) => setNewProduct({ ...newProduct, quantity: Number(e.target.value) })}
-                            placeholder="e.g. 100" 
-                            className="input-field" 
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Short Description</label>
-                        <textarea 
-                          required
-                          rows="3"
-                          value={newProduct.description}
-                          onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
-                          placeholder="Tell customers about where and how this produce was harvested..."
-                          className="w-full px-4 py-3 bg-slate-50/50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-medium" 
-                        />
-                      </div>
-                    </div>
-
-                    {/* Right Preset Images block */}
-                    <div className="space-y-6 bg-slate-50/50 border border-slate-200/60 p-6 rounded-3xl">
-                      <div className="space-y-2">
-                        <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Choose Preset Image</label>
-                        <p className="text-xs font-medium text-slate-400">Select one of our preset farm-fresh photos matching your category.</p>
                       </div>
 
                       <div className="grid grid-cols-3 gap-3">
-                        {(categoryPresets[newProduct.category] || []).map((preset, idx) => (
-                          <div 
-                            key={idx}
-                            onClick={() => {
-                              setSelectedPresetUrl(preset.url);
-                              setNewProduct({ ...newProduct, image: preset.url });
-                            }}
-                            className={`relative aspect-square rounded-2xl overflow-hidden cursor-pointer transition-all border-4 ${
-                              selectedPresetUrl === preset.url ? 'border-primary scale-102 shadow-lg shadow-primary/15' : 'border-transparent opacity-70 hover:opacity-100'
-                            }`}
-                          >
-                            <img src={preset.url} alt={preset.name} className="w-full h-full object-cover" />
-                            <div className="absolute inset-0 bg-dark/20 hover:bg-transparent transition-colors" />
-                            <div className="absolute bottom-1 left-1.5 right-1.5 bg-white/95 backdrop-blur-md text-[8px] font-black text-dark text-center py-0.5 rounded-md leading-none truncate px-1">
-                              {preset.name}
-                            </div>
-                          </div>
-                        ))}
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Price (₹) *</label>
+                          <input
+                            type="number"
+                            required
+                            min="1"
+                            step="0.01"
+                            value={productForm.price}
+                            onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                            className="input-field"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">MRP (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={productForm.originalPrice}
+                            onChange={(e) => setProductForm({ ...productForm, originalPrice: e.target.value })}
+                            className="input-field"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Stock Qty *</label>
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            value={productForm.quantity}
+                            onChange={(e) => setProductForm({ ...productForm, quantity: e.target.value })}
+                            className="input-field"
+                          />
+                        </div>
                       </div>
 
-                      <div className="space-y-2 pt-2 border-t border-slate-200">
-                        <label className="text-sm font-black text-slate-700 uppercase tracking-wider block">Or Paste Custom Image URL</label>
-                        <input 
-                          type="text"
-                          value={newProduct.image}
-                          onChange={(e) => {
-                            setSelectedPresetUrl('');
-                            setNewProduct({ ...newProduct, image: e.target.value });
-                          }}
-                          placeholder="https://images.unsplash.com/..." 
-                          className="input-field" 
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Origin Location</label>
+                          <input
+                            type="text"
+                            value={productForm.location}
+                            onChange={(e) => setProductForm({ ...productForm, location: e.target.value })}
+                            placeholder="Erode, TN"
+                            className="input-field"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Availability</label>
+                          <select
+                            value={productForm.status}
+                            onChange={(e) => setProductForm({ ...productForm, status: e.target.value })}
+                            className="input-field"
+                          >
+                            <option value="Available">Available</option>
+                            <option value="Seasonal">Seasonal</option>
+                            <option value="Out of Stock">Out of Stock</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase block mb-1">Description *</label>
+                        <textarea
+                          required
+                          rows={3}
+                          value={productForm.description}
+                          onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                          placeholder="Harvest date, organic farming method, freshness notes..."
+                          className="input-field"
                         />
                       </div>
+                    </div>
 
-                      {newProduct.image && (
-                        <div className="relative aspect-video rounded-2xl overflow-hidden border border-slate-200 shadow-inner mt-4 animate-in zoom-in-95">
-                          <img src={newProduct.image} alt="Preview" className="w-full h-full object-cover" />
-                          <div className="absolute top-2 left-2 bg-dark/60 text-white text-[10px] font-black px-2 py-1 rounded-lg">Preview Card Image</div>
+                    {/* Media Capture & Upload */}
+                    <div className="space-y-4 bg-gray-50 dark:bg-slate-800/50 border border-gray-200 dark:border-white/10 p-5 rounded-3xl">
+                      <h3 className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                        Product Photos (Camera or File Upload)
+                      </h3>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCameraOpen(true)}
+                          className="flex-1 bg-primary hover:bg-[#0c4a29] text-white py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Camera size={15} /> Capture with Camera
+                        </button>
+                        <label className="flex-1 bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 text-gray-800 dark:text-gray-200 py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                          <Upload size={15} /> Upload Image(s)
+                          <input type="file" accept="image/*" multiple onChange={handleFilesSelected} className="hidden" />
+                        </label>
+                      </div>
+
+                      {previewUrls.length > 0 && (
+                        <div className="grid grid-cols-3 gap-2">
+                          {previewUrls.map((url, idx) => (
+                            <div key={idx} className="relative aspect-square rounded-xl overflow-hidden border border-gray-200 dark:border-slate-700">
+                              <img src={url} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover" />
+                            </div>
+                          ))}
                         </div>
                       )}
+
+                      <div className="pt-2 border-t border-gray-200 dark:border-white/10">
+                        <label className="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-1">
+                          Or External HTTPS Image URL (optional if uploading files)
+                        </label>
+                        <input
+                          type="url"
+                          value={productForm.imageUrl}
+                          onChange={(e) => setProductForm({ ...productForm, imageUrl: e.target.value })}
+                          placeholder="https://images.unsplash.com/..."
+                          className="input-field text-xs"
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  <div className="pt-6 border-t border-slate-100 flex justify-end gap-4">
-                    <button 
+                  <div className="pt-4 border-t border-gray-100 dark:border-white/10 flex justify-end gap-3">
+                    <button
                       type="button"
-                      onClick={() => setActiveTab('inventory')}
+                      onClick={() => { resetFormState(); setActiveTab('inventory'); }}
                       className="btn-secondary"
                     >
                       Cancel
                     </button>
-                    <button 
-                      type="submit"
-                      disabled={submitting}
-                      className="btn-primary px-8"
-                    >
-                      {submitting ? <Loader2 className="animate-spin" size={20} /> : <PlusCircle size={20} />}
-                      List Product to Market
+                    <button type="submit" disabled={submitting} className="btn-primary px-8">
+                      {submitting ? <Loader2 className="animate-spin" size={18} /> : <PlusCircle size={18} />}
+                      {editingProductId ? 'Save Changes' : 'Publish Product'}
                     </button>
                   </div>
                 </form>
               </div>
             )}
 
-            {/* CUSTOMER ORDERS TAB */}
+            {/* ORDERS TAB */}
             {activeTab === 'orders' && (
-              <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-100 overflow-hidden">
-                <div className="p-8 border-b border-slate-100">
-                  <h2 className="text-2xl font-black text-dark">Customer Orders</h2>
-                  <p className="text-slate-400 font-medium text-sm mt-0.5">Monitor and process orders placed by consumers for your harvest.</p>
+              <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-gray-200 dark:border-white/10 overflow-hidden">
+                <div className="p-6 border-b border-gray-100 dark:border-white/10">
+                  <h2 className="text-xl font-black text-gray-900 dark:text-white">Incoming &amp; Past Orders</h2>
+                  <p className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">Accept, prepare, dispatch for delivery pickup, or track assigned delivery drivers.</p>
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className="bg-slate-50/50 text-slate-400 text-xs font-black uppercase tracking-widest border-b border-slate-100">
-                        <th className="px-8 py-5">Order ID & Date</th>
-                        <th className="px-8 py-5">Customer Info</th>
-                        <th className="px-8 py-5">Harvest Items Ordered</th>
-                        <th className="px-8 py-5">Farmer Earnings</th>
-                        <th className="px-8 py-5 text-right">Delivery Status</th>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-gray-50 dark:bg-slate-800 text-gray-500 uppercase font-black">
+                      <tr>
+                        <th className="px-5 py-4">Order</th>
+                        <th className="px-5 py-4">Customer</th>
+                        <th className="px-5 py-4">Items Ordered</th>
+                        <th className="px-5 py-4">Subtotal</th>
+                        <th className="px-5 py-4">Status &amp; Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-gray-100 dark:divide-white/10">
                       {orders.map((o) => {
-                        // Filter items that belong to this farmer
-                        const farmerItems = o.items.filter(item => 
-                          (item.farmer?._id || item.farmer) === farmerId
-                        );
-                        
-                        const farmerSubtotal = farmerItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+                        const farmerItems = (o.items || []).filter((item) => (item.farmer?._id || item.farmer) === farmerId);
+                        const farmerSubtotal = farmerItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
                         return (
-                          <tr key={o._id} className="hover:bg-slate-50/30 transition-colors group">
-                            <td className="px-8 py-6">
-                              <span className="font-black text-slate-800 text-sm block">#{o._id.substring(o._id.length - 6).toUpperCase()}</span>
-                              <span className="text-xs font-bold text-slate-400 block mt-1">{new Date(o.createdAt).toLocaleDateString()}</span>
+                          <tr key={o._id}>
+                            <td className="px-5 py-4">
+                              <span className="font-mono font-black text-gray-900 dark:text-white block">#{o._id.slice(-8).toUpperCase()}</span>
+                              <span className="text-gray-400">{new Date(o.createdAt).toLocaleDateString()}</span>
                             </td>
-                            <td className="px-8 py-6">
-                              <div className="space-y-1">
-                                <span className="font-bold text-slate-700 text-sm flex items-center gap-1.5">
-                                  <User size={14} className="text-slate-400" /> {o.customer?.name || 'Local Customer'}
-                                </span>
-                                <span className="text-xs text-slate-500 flex items-center gap-1.5">
-                                  <Phone size={12} className="text-slate-400" /> {o.shippingAddress?.phone}
-                                </span>
-                                <span className="text-xs text-slate-400 flex items-center gap-1.5 font-medium truncate max-w-xs">
-                                  <MapPin size={12} className="text-slate-400" /> {o.shippingAddress?.city}
+                            <td className="px-5 py-4 space-y-0.5">
+                              <span className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1">
+                                <User size={12} /> {o.customer?.name || o.shippingAddress?.recipientName}
+                              </span>
+                              <span className="text-gray-500 flex items-center gap-1"><Phone size={11} /> {o.shippingAddress?.mobileNumber || o.shippingAddress?.phone || o.customer?.phone || 'N/A'}</span>
+                              <span className="text-gray-400 flex items-center gap-1"><MapPin size={11} /> {o.shippingAddress?.city}</span>
+                            </td>
+                            <td className="px-5 py-4 space-y-1">
+                              {farmerItems.map((item, idx) => (
+                                <div key={idx} className="font-semibold text-gray-800 dark:text-gray-200">
+                                  {item.product?.name || 'Item'} × {item.quantity}
+                                </div>
+                              ))}
+                            </td>
+                            <td className="px-5 py-4">
+                              <span className="font-black text-primary dark:text-emerald-400 text-base block">₹{farmerSubtotal}</span>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-gray-400">{o.paymentMethod}</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    o.paymentStatus === 'Completed'
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                      : o.paymentStatus === 'Failed'
+                                        ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {o.paymentStatus || 'Pending'}
                                 </span>
                               </div>
                             </td>
-                            <td className="px-8 py-6">
-                              <div className="space-y-2">
-                                {farmerItems.map((item, idx) => (
-                                  <div key={idx} className="flex items-center gap-2 text-sm">
-                                    <div className="w-2 h-2 rounded-full bg-primary/40" />
-                                    <span className="font-bold text-slate-800">{item.product?.name || 'Organic Item'}</span>
-                                    <span className="text-slate-400 font-bold">x {item.quantity}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="px-8 py-6">
-                              <span className="font-black text-primary text-lg block">₹{farmerSubtotal}</span>
-                              <span className="text-slate-400 font-bold text-xs">Method: {o.paymentMethod}</span>
-                            </td>
-                            <td className="px-8 py-6 text-right space-y-2">
-                              <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider ${
-                                o.deliveryStatus === 'Delivered' ? 'bg-green-100 text-green-700' :
-                                o.deliveryStatus === 'Out for Delivery' ? 'bg-blue-100 text-blue-700' :
-                                o.deliveryStatus === 'Pickup Pending' ? 'bg-purple-100 text-purple-700' :
-                                o.deliveryStatus === 'Farmer Preparing' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'
-                              }`}>
+                            <td className="px-5 py-4 space-y-2">
+                              <span className="inline-block px-2.5 py-0.5 rounded-lg font-black uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                                 {o.deliveryStatus}
                               </span>
-
-                              {/* Assigned Delivery Driver Details */}
                               {o.deliveryPerson && (
-                                <div className="text-[11px] text-gray-500 font-medium text-right">
-                                  <span>Partner: <strong>{o.deliveryPerson.name}</strong></span>
-                                  {o.deliveryPerson.phone && <span className="block text-gray-400">{o.deliveryPerson.phone}</span>}
-                                </div>
+                                <p className="text-[11px] text-gray-500">Driver: <strong>{o.deliveryPerson.name}</strong></p>
                               )}
-
-                              {/* Workflow Transition Buttons */}
-                              <div className="flex justify-end gap-2 pt-1">
+                              <div className="flex flex-wrap gap-2">
                                 {(o.deliveryStatus === 'Pending' || o.deliveryStatus === 'Confirmed') && (
+                                  <>
+                                    {o.paymentMethod === 'Online' && o.paymentStatus === 'Failed' ? (
+                                      <span className="px-2.5 py-1 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg font-bold">
+                                        Payment Failed — Awaiting Retry
+                                      </span>
+                                    ) : (
+                                      <button
+                                        onClick={() => handleOrderStatusUpdate(o._id, 'Farmer Preparing')}
+                                        className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold cursor-pointer"
+                                      >
+                                        Accept &amp; Prepare
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => handleOrderStatusUpdate(o._id, 'Cancelled', true)}
+                                      className="px-3 py-1 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <XCircle size={12} /> Reject
+                                    </button>
+                                  </>
+                                )}
+                                {['Farmer Preparing', 'Processing', 'Packed'].includes(o.deliveryStatus) && (
                                   <button
-                                    onClick={async () => {
-                                      try {
-                                        await updateOrderStatus(o._id, { deliveryStatus: 'Farmer Preparing' });
-                                        loadData();
-                                      } catch (err) {
-                                        alert("Failed to update status: " + (err.response?.data?.message || err.message));
-                                      }
-                                    }}
-                                    className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                                    onClick={() => handleOrderStatusUpdate(o._id, 'Pickup Pending')}
+                                    className="px-3 py-1 bg-primary hover:bg-[#0c4a29] text-white rounded-lg font-bold cursor-pointer"
                                   >
-                                    Prepare Harvest &rarr;
+                                    Mark Ready for Pickup
                                   </button>
                                 )}
-
-                                {o.deliveryStatus === 'Farmer Preparing' && (
+                                {['Pickup Pending', 'Picked Up', 'Out for Delivery', 'Delivered'].includes(o.deliveryStatus) && (
                                   <button
-                                    onClick={async () => {
-                                      try {
-                                        await updateOrderStatus(o._id, { deliveryStatus: 'Pickup Pending' });
-                                        loadData();
-                                      } catch (err) {
-                                        alert("Failed to update status: " + (err.response?.data?.message || err.message));
-                                      }
-                                    }}
-                                    className="px-3 py-1 bg-primary hover:bg-[#0c4a29] text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                                    onClick={() => handleTrackOrder(o._id)}
+                                    className="px-3 py-1 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 rounded-lg font-bold flex items-center gap-1 cursor-pointer"
                                   >
-                                    Ready for Pickup ✓
+                                    <Truck size={12} /> Track Delivery
                                   </button>
                                 )}
                               </div>
@@ -751,22 +890,114 @@ const FarmerDashboard = () => {
                       })}
                     </tbody>
                   </table>
-
                   {orders.length === 0 && (
-                    <div className="py-24 text-center space-y-4 max-w-sm mx-auto">
-                      <div className="bg-slate-50 text-slate-400 p-6 rounded-full w-20 h-20 flex items-center justify-center mx-auto">
-                        <ShoppingBag size={40} />
-                      </div>
-                      <h3 className="text-xl font-bold text-dark">No Customer Orders</h3>
-                      <p className="text-slate-400">You haven't received any customer purchases for your listed farm produce yet.</p>
-                    </div>
+                    <div className="py-16 text-center text-gray-500 text-sm">No incoming orders yet.</div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* EARNINGS & REPORTS TAB */}
+            {activeTab === 'analytics' && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-gray-200 dark:border-white/10">
+                    <span className="text-xs font-bold text-gray-400 uppercase">Verified Revenue</span>
+                    <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-1">₹{farmerStats?.totalRevenue ?? totalEarnings}</p>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-gray-200 dark:border-white/10">
+                    <span className="text-xs font-bold text-gray-400 uppercase">Low Stock Alerts (&lt;5)</span>
+                    <p className="text-3xl font-black text-amber-600 dark:text-amber-400 mt-1">{farmerStats?.lowStockCount ?? products.filter((p) => p.quantity < 5).length}</p>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-gray-200 dark:border-white/10">
+                    <span className="text-xs font-bold text-gray-400 uppercase">Customer Reviews</span>
+                    <p className="text-3xl font-black text-gray-900 dark:text-white mt-1">{farmerStats?.totalReviews ?? reviews.length}</p>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-gray-200 dark:border-white/10 space-y-4">
+                  <h3 className="font-black text-base text-gray-900 dark:text-white flex items-center gap-2">
+                    <BarChart3 size={18} className="text-primary dark:text-emerald-400" /> Product Sales Performance
+                  </h3>
+                  {farmerStats?.productPerformance?.length > 0 ? (
+                    <div className="divide-y divide-gray-100 dark:divide-white/10 text-sm">
+                      {farmerStats.productPerformance.map((item, idx) => (
+                        <div key={idx} className="py-3 flex justify-between items-center">
+                          <div>
+                            <p className="font-bold text-gray-900 dark:text-white">{item.name}</p>
+                            <p className="text-xs text-gray-400">{item.quantitySold} units sold</p>
+                          </div>
+                          <span className="font-black text-emerald-600 dark:text-emerald-400">₹{item.revenue}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500">No completed sales volume recorded yet.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* REVIEWS TAB */}
+            {activeTab === 'reviews' && (
+              <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-200 dark:border-white/10 p-6 space-y-4">
+                <h2 className="text-xl font-black text-gray-900 dark:text-white">Customer Ratings &amp; Reviews</h2>
+                {reviews.length === 0 ? (
+                  <p className="text-sm text-gray-500">No customer reviews submitted for your products yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {reviews.map((rev, idx) => (
+                      <div key={rev._id || idx} className="p-4 rounded-2xl bg-gray-50 dark:bg-slate-800 border border-gray-100 dark:border-white/10">
+                        <div className="flex justify-between items-center mb-1">
+                          <div>
+                            <span className="font-bold text-sm text-gray-900 dark:text-white">{rev.productName}</span>
+                            <span className="text-xs text-gray-400 ml-2">by {rev.customer?.name || 'Customer'}</span>
+                          </div>
+                          <div className="flex items-center gap-1 text-amber-500 font-bold text-xs">
+                            <Star size={14} fill="currentColor" /> {rev.rating}/5
+                          </div>
+                        </div>
+                        <p className="text-xs text-gray-600 dark:text-gray-300">{rev.comment}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </>
         )}
       </div>
+
+      {/* Live Camera Modal */}
+      <CameraCapture
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={handleCameraCaptured}
+        title="Capture Product Photo"
+        subtitle="Take a clear picture of your farm produce or input"
+        defaultFacingMode="environment"
+      />
+
+      {/* Delivery Tracking Modal */}
+      {trackingOrder && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full p-6 border border-gray-200 dark:border-white/10 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-gray-100 dark:border-white/10 pb-3">
+              <h3 className="font-black text-base text-gray-900 dark:text-white">
+                Order #{trackingOrder.orderId?.slice(-8).toUpperCase()} — {trackingOrder.deliveryStatus}
+              </h3>
+              <button onClick={() => setTrackingOrder(null)}><X size={20} /></button>
+            </div>
+            <DeliveryMap
+              pickupLocation={trackingOrder.pickupLocation}
+              deliveryLocation={trackingOrder.shippingAddress?.location}
+              liveLocation={trackingOrder.liveLocation}
+              deliveryStatus={trackingOrder.deliveryStatus}
+              estimatedArrivalMinutes={trackingOrder.estimatedArrivalMinutes}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

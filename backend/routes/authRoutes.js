@@ -1,45 +1,87 @@
 import express from 'express';
-import multer from 'multer';
-import { 
-  login, 
-  register, 
-  verifyOTP, 
-  resendOTP, 
-  logout, 
-  getProfile, 
-  updateProfile, 
-  getSavedAddresses, 
-  addSavedAddress, 
+import { body } from 'express-validator';
+import {
+  login,
+  register,
+  verifyOTP,
+  resendOTP,
+  forgotPassword,
+  resetPassword,
+  logout,
+  getProfile,
+  updateProfile,
+  getSavedAddresses,
+  addSavedAddress,
   updateSavedAddress,
-  deleteSavedAddress, 
-  getWishlist, 
-  addToWishlist, 
-  removeFromWishlist 
+  deleteSavedAddress,
+  getWishlist,
+  addToWishlist,
+  removeFromWishlist
 } from '../controllers/authController.js';
-import { authenticateUser, authorizeBuyer } from '../middleware/auth.js';
+import { authenticateUser, authorizeBuyer, optionalAuth } from '../middleware/auth.js';
+import { imageUpload, handleUploadMiddleware } from '../middleware/upload.js';
+import { validateRequest } from '../middleware/validate.js';
 
 const router = express.Router();
 
-import os from 'os';
+router.post(
+  '/login',
+  validateRequest([
+    body('email').isString().trim().notEmpty().withMessage('Email is required'),
+    body('password').isString().notEmpty().withMessage('Password is required')
+  ]),
+  login
+);
 
-const uploadDir = (process.env.VERCEL || process.env.NODE_ENV === 'production') ? os.tmpdir() : 'uploads/';
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname}`)
-});
-const upload = multer({ storage });
+router.post(
+  '/register',
+  handleUploadMiddleware(imageUpload.single('produceImage')),
+  register
+);
 
-router.post('/login', login);
-router.post('/register', upload.single('produceImage'), register);
-router.post('/verify-otp', verifyOTP);
-router.post('/resend-otp', resendOTP);
-router.post('/logout', logout);
+router.post(
+  '/verify-otp',
+  validateRequest([
+    body('email').isString().trim().notEmpty().withMessage('Email is required'),
+    body('otp').isString().trim().notEmpty().withMessage('OTP code is required')
+  ]),
+  verifyOTP
+);
+
+router.post(
+  '/resend-otp',
+  validateRequest([body('email').isString().trim().notEmpty().withMessage('Email is required')]),
+  resendOTP
+);
+
+router.post(
+  '/forgot-password',
+  validateRequest([body('email').isString().trim().notEmpty().withMessage('Email is required')]),
+  forgotPassword
+);
+
+router.post(
+  '/reset-password',
+  validateRequest([
+    body('email').isString().trim().notEmpty().withMessage('Email is required'),
+    body('otp').isString().trim().notEmpty().withMessage('OTP code is required'),
+    body('newPassword').isString().isLength({ min: 6 }).withMessage('New password must be at least 6 characters')
+  ]),
+  resetPassword
+);
+
+router.post('/logout', optionalAuth, logout);
 
 // Profile endpoints
 router.get('/profile', authenticateUser, getProfile);
-router.put('/profile', authenticateUser, updateProfile);
+router.put(
+  '/profile',
+  authenticateUser,
+  handleUploadMiddleware(imageUpload.single('profileImage')),
+  updateProfile
+);
 
-// Saved Delivery Addresses (Swiggy/Zomato style with strict ownership)
+// Saved Delivery Addresses (strict user ownership)
 router.get('/addresses', authenticateUser, getSavedAddresses);
 router.post('/addresses', authenticateUser, addSavedAddress);
 router.put('/addresses/:addressId', authenticateUser, updateSavedAddress);

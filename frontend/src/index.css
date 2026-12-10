@@ -89,3 +89,11 @@
 .dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 {
   @apply text-white;
 }
+
+/* Dark theme styling for OpenStreetMap Leaflet tiles (avoids flaky third-party dark tile hosts) */
+.fc-map-dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%);
+}
+.fc-map-dark.leaflet-container {
+  background: #0f172a;
+}

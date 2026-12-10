@@ -1,0 +1,136 @@
+// Google Maps JavaScript API loader + Places / Geocoding helpers with resilient OpenStreetMap fallback
+
+let googleMapsPromise = null;
+let googleAuthFailed = false;
+
+export const hasGoogleMapsKey = () => {
+  const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+  return Boolean(key && typeof key === 'string' && key.trim() && !key.includes('your_google_maps'));
+};
+
+export const loadGoogleMaps = () => {
+  if (typeof window === 'undefined') return Promise.resolve({ available: false, reason: 'no_window' });
+  if (googleAuthFailed) return Promise.resolve({ available: false, reason: 'auth_failed' });
+  if (window.google?.maps?.places) {
+    return Promise.resolve({ available: true, google: window.google });
+  }
+
+  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+  if (!hasGoogleMapsKey()) {
+    return Promise.resolve({ available: false, reason: 'missing_key' });
+  }
+
+  if (googleMapsPromise) return googleMapsPromise;
+
+  googleMapsPromise = new Promise((resolve) => {
+    window.gm_authFailure = () => {
+      googleAuthFailed = true;
+      resolve({ available: false, reason: 'auth_failed' });
+    };
+
+    const existing = document.querySelector('script[data-fc-gmaps="true"]');
+    if (existing) {
+      existing.addEventListener('load', () => {
+        if (!googleAuthFailed && window.google?.maps) {
+          resolve({ available: true, google: window.google });
+        } else {
+          resolve({ available: false, reason: 'load_failed' });
+        }
+      });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey.trim())}&libraries=places`;
+    script.async = true;
+    script.defer = true;
+    script.dataset.fcGmaps = 'true';
+
+    const timer = setTimeout(() => {
+      resolve({ available: false, reason: 'timeout' });
+    }, 6000);
+
+    script.onload = () => {
+      clearTimeout(timer);
+      if (!googleAuthFailed && window.google?.maps) {
+        resolve({ available: true, google: window.google });
+      } else {
+        resolve({ available: false, reason: 'auth_failed' });
+      }
+    };
+
+    script.onerror = () => {
+      clearTimeout(timer);
+      resolve({ available: false, reason: 'script_error' });
+    };
+
+    document.head.appendChild(script);
+  });
+
+  return googleMapsPromise;
+};
+
+export const searchLocationSuggestions = async (query) => {
+  const trimmed = (query || '').trim();
+  if (trimmed.length < 3) return [];
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&countrycodes=in&q=${encodeURIComponent(trimmed)}`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!Array.isArray(data)) return [];
+    return data.map((item) => {
+      const addr = item.address || {};
+      return {
+        label: item.display_name,
+        lat: parseFloat(item.lat),
+        lng: parseFloat(item.lon),
+        parsed: {
+          streetArea: addr.suburb || addr.neighbourhood || addr.road || addr.village || '',
+          city: addr.city || addr.town || addr.village || addr.county || '',
+          district: addr.state_district || addr.county || '',
+          state: addr.state || 'Tamil Nadu',
+          pincode: addr.postcode ? addr.postcode.replace(/\D/g, '').slice(0, 6) : ''
+        }
+      };
+    });
+  } catch {
+    return [];
+  }
+};
+
+export const reverseGeocodeOsm = async (lat, lng) => {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+    const data = await res.json();
+    if (data && data.address) {
+      const addr = data.address;
+      return {
+        streetArea: addr.suburb || addr.neighbourhood || addr.road || addr.village || '',
+        city: addr.city || addr.town || addr.village || addr.county || '',
+        district: addr.state_district || addr.county || '',
+        state: addr.state || 'Tamil Nadu',
+        pincode: addr.postcode ? addr.postcode.replace(/\D/g, '').slice(0, 6) : ''
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
+export const parseGoogleAddressComponents = (components = []) => {
+  const get = (types) => {
+    const comp = components.find((c) => types.some((t) => c.types.includes(t)));
+    return comp ? comp.long_name : '';
+  };
+
+  return {
+    streetArea: get(['sublocality_level_1', 'sublocality', 'route', 'neighborhood']),
+    city: get(['locality', 'administrative_area_level_3']),
+    district: get(['administrative_area_level_2']),
+    state: get(['administrative_area_level_1']) || 'Tamil Nadu',
+    pincode: get(['postal_code']).replace(/\D/g, '').slice(0, 6)
+  };
+};

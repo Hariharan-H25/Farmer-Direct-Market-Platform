@@ -20,12 +20,20 @@ const orderSchema = mongoose.Schema({
   },
   paymentStatus: { 
     type: String, 
-    enum: ['Pending', 'Completed', 'Failed'], 
+    enum: ['Pending', 'Completed', 'Failed', 'Refund Pending', 'Refunded'], 
     default: 'Pending' 
   },
   razorpayOrderId: { type: String, default: '' },
   razorpayPaymentId: { type: String, default: '' },
   razorpaySignature: { type: String, default: '' },
+  refundDetails: {
+    status: { type: String, enum: ['None', 'Pending', 'Processed', 'Failed'], default: 'None' },
+    amount: { type: Number, default: 0 },
+    refundId: { type: String, default: '' },
+    reason: { type: String, default: '' },
+    refundedAt: { type: Date },
+    processedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+  },
   deliveryStatus: { 
     type: String, 
     enum: [
@@ -91,6 +99,20 @@ const orderSchema = mongoose.Schema({
   estimatedArrivalMinutes: { 
     type: Number 
   },
+  deliveryProof: {
+    image: { type: String },
+    capturedAt: { type: Date },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    note: { type: String },
+    location: {
+      lat: { type: Number },
+      lng: { type: Number }
+    }
+  },
+  idempotencyKey: { type: String, index: true, sparse: true },
+  rejectionReason: { type: String },
+  cancellationReason: { type: String },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   returnReason: { type: String },
   statusHistory: [{
     status: { type: String },
@@ -101,9 +123,10 @@ const orderSchema = mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 
-// Performance indexes for buyer, farmer, and admin order lookups
+// Performance indexes for buyer, farmer, delivery, and admin order lookups
 orderSchema.index({ customer: 1 });
 orderSchema.index({ 'items.farmer': 1 });
+orderSchema.index({ deliveryPerson: 1 });
 orderSchema.index({ createdAt: -1 });
 
 const Order = mongoose.model('Order', orderSchema);

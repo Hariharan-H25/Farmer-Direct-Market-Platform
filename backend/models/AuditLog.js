@@ -10,7 +10,7 @@ const auditLogSchema = new mongoose.Schema({
   action: { type: String, required: true },
   targetType: { 
     type: String, 
-    enum: ['User', 'Farmer', 'Delivery', 'Product', 'Order', 'Settings'],
+    enum: ['User', 'Farmer', 'Delivery', 'Product', 'Order', 'Category', 'Review', 'Ticket', 'Media', 'Settings'],
     required: true 
   },
   targetId: { type: String },

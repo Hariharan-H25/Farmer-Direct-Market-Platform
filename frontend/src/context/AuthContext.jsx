@@ -3,49 +3,60 @@ import { signOut } from '../api';
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    try {
-      const stored = localStorage.getItem('profile');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
+const isTokenExpired = (token) => {
+  if (!token || typeof token !== 'string') return true;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (payload?.exp && Date.now() >= payload.exp * 1000) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const clearStaleSessionStorage = () => {
+  localStorage.removeItem('profile');
+  localStorage.removeItem('cart');
+  localStorage.removeItem('fc_selected_address');
+  localStorage.removeItem('fc_saved_addresses');
+};
+
+const readStoredProfile = () => {
+  try {
+    const stored = localStorage.getItem('profile');
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    if (!parsed?.token || isTokenExpired(parsed.token)) {
+      clearStaleSessionStorage();
       return null;
     }
-  });
+    return parsed;
+  } catch {
+    clearStaleSessionStorage();
+    return null;
+  }
+};
 
-  const [loading, setLoading] = useState(false);
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(readStoredProfile);
 
-  // Sync state if localStorage changes across tabs or windows
-  useEffect(() => {
-    const handleStorageChange = (e) => {
-      if (e.key === 'profile') {
-        try {
-          setUser(e.newValue ? JSON.parse(e.newValue) : null);
-        } catch {
-          setUser(null);
-        }
-      }
-    };
-
-    const handleUnauthorized = () => {
-      logout();
-    };
-
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('fc:unauthorized', handleUnauthorized);
-
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('fc:unauthorized', handleUnauthorized);
-    };
-  }, []);
-
-  const login = useCallback((authData) => {
-    if (!authData) return;
-    localStorage.setItem('profile', JSON.stringify(authData));
-    setUser(authData);
+  const clearLocalSession = useCallback(() => {
+    localStorage.removeItem('profile');
+    localStorage.removeItem('cart');
+    localStorage.removeItem('fc_selected_address');
+    localStorage.removeItem('fc_saved_addresses');
+    try {
+      sessionStorage.clear();
+    } catch {
+      // ignore storage restrictions
+    }
+    setUser(null);
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('fc:login', { detail: authData }));
+      window.dispatchEvent(new CustomEvent('fc:logout'));
     }
   }, []);
 
@@ -55,28 +66,63 @@ export const AuthProvider = ({ children }) => {
     } catch {
       // Clear local session regardless of server state
     }
-    // Deep cache purge across user sessions to prevent any cross-account data leakage
-    localStorage.removeItem('profile');
-    localStorage.removeItem('cart');
-    localStorage.removeItem('fc_selected_address');
-    localStorage.removeItem('fc_saved_addresses');
+    clearLocalSession();
+  }, [clearLocalSession]);
+
+  useEffect(() => {
+    const handleStorageChange = (e) => {
+      if (e.key === 'profile') {
+        setUser(readStoredProfile());
+      }
+    };
+
+    const handleUnauthorized = () => {
+      clearLocalSession();
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('fc:unauthorized', handleUnauthorized);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('fc:unauthorized', handleUnauthorized);
+    };
+  }, [clearLocalSession]);
+
+  const login = useCallback((authData) => {
+    if (!authData) return;
+    const prevRaw = localStorage.getItem('profile');
+    let prevId;
     try {
-      sessionStorage.clear();
-    } catch (_) {}
-    setUser(null);
+      prevId = prevRaw ? JSON.parse(prevRaw)?.result?._id : null;
+    } catch {
+      prevId = null;
+    }
+    const nextId = authData?.result?._id || null;
+    if (prevId && nextId && prevId !== nextId) {
+      localStorage.removeItem('cart');
+      localStorage.removeItem('fc_selected_address');
+      localStorage.removeItem('fc_saved_addresses');
+    }
+    localStorage.setItem('profile', JSON.stringify(authData));
+    setUser(authData);
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('fc:logout'));
+      window.dispatchEvent(new CustomEvent('fc:login', { detail: authData }));
     }
   }, []);
 
   const updateUser = useCallback((updatedUserData) => {
-    setUser(prev => {
+    setUser((prev) => {
       if (!prev) return null;
+      const cleanData = { ...updatedUserData };
+      const nextToken = cleanData.token || prev.token;
+      delete cleanData.token;
       const newProfile = {
         ...prev,
+        token: nextToken,
         result: {
           ...(prev.result || {}),
-          ...updatedUserData
+          ...cleanData
         }
       };
       localStorage.setItem('profile', JSON.stringify(newProfile));
@@ -87,8 +133,8 @@ export const AuthProvider = ({ children }) => {
   const token = user?.token || null;
   const userResult = user?.result || user || null;
   const role = userResult?.role || 'customer';
-  const isVerified = userResult?.isVerified ?? true;
-  const isAuthenticated = !!token && !!userResult;
+  const isVerified = Boolean(userResult?.isVerified);
+  const isAuthenticated = Boolean(token && userResult && !isTokenExpired(token));
 
   return (
     <AuthContext.Provider
@@ -99,7 +145,7 @@ export const AuthProvider = ({ children }) => {
         role,
         isVerified,
         isAuthenticated,
-        loading,
+        loading: false,
         login,
         logout,
         updateUser

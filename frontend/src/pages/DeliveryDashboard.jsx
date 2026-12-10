@@ -1,40 +1,77 @@
-import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { 
-  Truck, Package, MapPin, Phone, CheckCircle, Navigation, 
-  Clock, AlertCircle, Loader2, ArrowRight, Radio, ShieldCheck,
-  WifiOff, MapPinOff, RefreshCw
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import {
+  Truck, MapPin, CheckCircle, Navigation, AlertCircle, Loader2,
+  Radio, MapPinOff, RefreshCw, Camera, XCircle, X, History, Upload
 } from 'lucide-react';
-import { 
-  fetchDeliveryOrders, 
-  acceptDeliveryOrder, 
-  updateDeliveryStatus, 
-  updateDeliveryLiveLocation 
+import {
+  fetchDeliveryOrders,
+  acceptDeliveryOrder,
+  rejectDeliveryOrder,
+  updateDeliveryStatus,
+  uploadDeliveryProof,
+  updateDeliveryLiveLocation,
+  resolveMediaUrl
 } from '../api';
+import { useAuth } from '../context/AuthContext';
 import DeliveryMap from '../components/DeliveryMap';
+import CameraCapture from '../components/CameraCapture';
 
 const DeliveryDashboard = () => {
   const navigate = useNavigate();
-  const profile = localStorage.getItem('profile');
-  const user = profile ? JSON.parse(profile) : null;
-  const userRole = user?.result?.role || user?.role;
+  const { userResult, isAuthenticated } = useAuth();
+  const userId = userResult?._id;
+  const userRole = userResult?.role;
 
   const [assignedOrders, setAssignedOrders] = useState([]);
   const [availableOrders, setAvailableOrders] = useState([]);
-  const [activeTab, setActiveTab] = useState('assigned'); // 'assigned' | 'available'
+  const [activeTab, setActiveTab] = useState('active'); // 'active' | 'available' | 'history'
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [gpsError, setGpsError] = useState('');
   const [selectedOrderForMap, setSelectedOrderForMap] = useState(null);
 
-  // Live GPS Tracking State
+  // Delivery Proof Modal + Camera
+  const [proofModalOrder, setProofModalOrder] = useState(null);
+  const [proofFile, setProofFile] = useState(null);
+  const [proofPreview, setProofPreview] = useState('');
+  const [proofNote, setProofNote] = useState('');
+  const [proofCameraOpen, setProofCameraOpen] = useState(false);
+  const [uploadingProof, setUploadingProof] = useState(false);
+
+  // Live GPS Tracking
   const [broadcastingOrderId, setBroadcastingOrderId] = useState(null);
   const [broadcastCoords, setBroadcastCoords] = useState(null);
   const watchIdRef = useRef(null);
+  const proofUrlRef = useRef(null);
+
+  const loadOrders = useCallback(async (showSpinner = false) => {
+    try {
+      if (showSpinner) setLoading(true);
+      const { data } = await fetchDeliveryOrders();
+      const assigned = Array.isArray(data?.assigned) ? data.assigned : [];
+      const available = Array.isArray(data?.available) ? data.available : [];
+      setAssignedOrders(assigned);
+      setAvailableOrders(available);
+      setSelectedOrderForMap((prev) => {
+        if (prev) {
+          const fresh = assigned.find((o) => o._id === prev._id);
+          if (fresh) return fresh;
+        }
+        return assigned.find((o) => !['Delivered', 'Cancelled'].includes(o.deliveryStatus)) || assigned[0] || null;
+      });
+    } catch (err) {
+      if (showSpinner) {
+        setError(err.response?.data?.message || 'Failed to load delivery assignments.');
+      }
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!isAuthenticated || !userId) {
       navigate('/delivery-login', { replace: true });
       return;
     }
@@ -43,130 +80,109 @@ const DeliveryDashboard = () => {
       return;
     }
 
-    loadOrders(true);
-
-    // Periodic background refresh for assigned/available orders every 12 seconds
-    const refreshInterval = setInterval(() => {
-      loadOrders(false);
-    }, 12000);
-
-    return () => clearInterval(refreshInterval);
-  }, [user, userRole, navigate]);
-
-  const loadOrders = async (showSpinner = false) => {
-    try {
-      if (showSpinner) setLoading(true);
-      const { data } = await fetchDeliveryOrders();
-      setAssignedOrders(data.assigned || []);
-      setAvailableOrders(data.available || []);
-      if (data.assigned?.length > 0 && !selectedOrderForMap) {
-        setSelectedOrderForMap(data.assigned[0]);
-      }
-    } catch (err) {
-      if (showSpinner) {
-        setError(err.response?.data?.message || "Failed to load delivery assignments.");
-      }
-    } finally {
-      if (showSpinner) setLoading(false);
-    }
-  };
-
-  // Handle GPS Broadcast Toggle
-  const toggleGpsBroadcast = (order) => {
-    const orderId = order._id;
-    setGpsError('');
-
-    // If already broadcasting for this order, stop it
-    if (broadcastingOrderId === orderId) {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
-      setBroadcastingOrderId(null);
-      setBroadcastCoords(null);
-      return;
-    }
-
-    // Only allow starting broadcast for active delivery states
-    const activeStatuses = ['Pickup Pending', 'Picked Up', 'Out for Delivery'];
-    if (!activeStatuses.includes(order.deliveryStatus)) {
-      setGpsError(`Cannot start GPS broadcast for order with status "${order.deliveryStatus}". Active delivery required.`);
-      return;
-    }
-
-    if (!navigator.geolocation) {
-      setGpsError("Geolocation is not supported by your browser or device.");
-      return;
-    }
-
-    // Clear any previous watch
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-
-    setBroadcastingOrderId(orderId);
-
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      async (position) => {
-        const { latitude, longitude, speed, heading } = position.coords;
-        setBroadcastCoords({ lat: latitude, lng: longitude });
-        setGpsError('');
-
-        try {
-          await updateDeliveryLiveLocation(orderId, {
-            lat: latitude,
-            lng: longitude,
-            speed: speed ? Math.round(speed * 3.6) : 0, // km/h
-            heading: heading || 0
-          });
-        } catch (locErr) {
-          console.error("Location broadcast error:", locErr);
-          if (locErr.response?.status === 400) {
-            // Order was likely delivered or completed
-            if (watchIdRef.current !== null) {
-              navigator.geolocation.clearWatch(watchIdRef.current);
-              watchIdRef.current = null;
-            }
-            setBroadcastingOrderId(null);
-          }
-        }
-      },
-      (err) => {
-        console.error("GPS error:", err);
-        if (err.code === 1) {
-          setGpsError("Location permission denied. Please allow location access in your browser settings to broadcast coordinates to customers.");
-        } else if (err.code === 2) {
-          setGpsError("GPS position unavailable. Please ensure device GPS is turned on.");
-        } else {
-          setGpsError(`GPS timeout: ${err.message}. Retrying...`);
-        }
-        setBroadcastingOrderId(null);
-        if (watchIdRef.current !== null) {
-          navigator.geolocation.clearWatch(watchIdRef.current);
-          watchIdRef.current = null;
-        }
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
-    );
-  };
+    const initTimer = setTimeout(() => loadOrders(true), 0);
+    const refreshInterval = setInterval(() => loadOrders(false), 12000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(refreshInterval);
+    };
+  }, [userId, userRole, isAuthenticated, navigate, loadOrders]);
 
   useEffect(() => {
     return () => {
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
+      if (proofUrlRef.current) {
+        URL.revokeObjectURL(proofUrlRef.current);
+      }
     };
   }, []);
+
+  const stopBroadcast = () => {
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    setBroadcastingOrderId(null);
+    setBroadcastCoords(null);
+  };
+
+  const toggleGpsBroadcast = (order) => {
+    const orderId = order._id;
+    setGpsError('');
+
+    if (broadcastingOrderId === orderId) {
+      stopBroadcast();
+      return;
+    }
+
+    const activeStatuses = ['Pickup Pending', 'Picked Up', 'Out for Delivery'];
+    if (!activeStatuses.includes(order.deliveryStatus)) {
+      setGpsError(`GPS broadcast requires active delivery status (currently "${order.deliveryStatus}").`);
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setGpsError('Geolocation is not supported by your browser.');
+      return;
+    }
+
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+    }
+
+    setBroadcastingOrderId(orderId);
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (position) => {
+        const { latitude, longitude, speed, heading } = position.coords;
+        setBroadcastCoords({ lat: latitude, lng: longitude });
+        setGpsError('');
+        try {
+          await updateDeliveryLiveLocation(orderId, {
+            lat: latitude,
+            lng: longitude,
+            speed: speed ? Math.round(speed * 3.6) : 0,
+            heading: heading || 0
+          });
+        } catch (locErr) {
+          if (locErr.response?.status === 400) stopBroadcast();
+        }
+      },
+      (err) => {
+        setGpsError(
+          err.code === 1
+            ? 'Location permission denied. Allow location access in browser settings to stream live GPS.'
+            : 'GPS position currently unavailable. Check device location services.'
+        );
+        stopBroadcast();
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+    );
+  };
 
   const handleAccept = async (orderId) => {
     try {
       setActionLoading(true);
       await acceptDeliveryOrder(orderId);
       await loadOrders(false);
-      setActiveTab('assigned');
+      setActiveTab('active');
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to accept order.");
+      setError(err.response?.data?.message || 'Failed to accept pickup.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleReject = async (orderId) => {
+    const reason = window.prompt('Enter reason for declining this delivery assignment:', 'Too far / unavailable');
+    if (reason === null) return;
+    try {
+      setActionLoading(true);
+      await rejectDeliveryOrder(orderId, reason);
+      await loadOrders(false);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to reject assignment.');
     } finally {
       setActionLoading(false);
     }
@@ -177,20 +193,62 @@ const DeliveryDashboard = () => {
       setActionLoading(true);
       await updateDeliveryStatus(orderId, { status: newStatus });
       await loadOrders(false);
-
-      // Automatically terminate location broadcast if delivered
-      if (newStatus === 'Delivered' && broadcastingOrderId === orderId) {
-        if (watchIdRef.current !== null) {
-          navigator.geolocation.clearWatch(watchIdRef.current);
-          watchIdRef.current = null;
-        }
-        setBroadcastingOrderId(null);
-        setBroadcastCoords(null);
-      }
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to update delivery status.");
+      setError(err.response?.data?.message || 'Failed to update delivery status.');
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const openProofModal = (order) => {
+    setProofModalOrder(order);
+    setProofFile(null);
+    setProofPreview('');
+    setProofNote('Handed over in good condition');
+  };
+
+  const handleProofFileSelect = (file, url) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) {
+      setError('Delivery proof must be a JPG, PNG, or WEBP image under 5MB.');
+      return;
+    }
+    const nextUrl = url || URL.createObjectURL(file);
+    if (proofUrlRef.current && proofUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(proofUrlRef.current);
+    }
+    proofUrlRef.current = nextUrl;
+    setProofFile(file);
+    setProofPreview(nextUrl);
+  };
+
+  const handleUploadDeliveryProof = async (e) => {
+    e.preventDefault();
+    if (!proofModalOrder || !proofFile) {
+      setError('Please capture or upload a delivery proof photo.');
+      return;
+    }
+
+    setUploadingProof(true);
+    try {
+      const fd = new FormData();
+      fd.append('proofImage', proofFile);
+      if (proofNote.trim()) fd.append('note', proofNote.trim());
+      if (broadcastCoords?.lat && broadcastCoords?.lng) {
+        fd.append('lat', String(broadcastCoords.lat));
+        fd.append('lng', String(broadcastCoords.lng));
+      }
+
+      await uploadDeliveryProof(proofModalOrder._id, fd);
+      if (broadcastingOrderId === proofModalOrder._id) stopBroadcast();
+      setProofModalOrder(null);
+      setProofFile(null);
+      setProofPreview('');
+      await loadOrders(false);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to upload delivery proof.');
+    } finally {
+      setUploadingProof(false);
     }
   };
 
@@ -202,10 +260,11 @@ const DeliveryDashboard = () => {
     }
   };
 
+  const activeDeliveries = assignedOrders.filter((o) => !['Delivered', 'Cancelled', 'Returned'].includes(o.deliveryStatus));
+  const deliveryHistory = assignedOrders.filter((o) => ['Delivered', 'Cancelled', 'Returned'].includes(o.deliveryStatus));
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-      
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
           <div className="flex items-center gap-2">
@@ -217,23 +276,25 @@ const DeliveryDashboard = () => {
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Accept farmer pickups, navigate routes, and broadcast live GPS coordinates to customers.
+            Claim pickups, navigate routes, stream live GPS location, and capture camera proof upon delivery.
           </p>
         </div>
 
-        {/* Live GPS Broadcast Indicator */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {broadcastingOrderId && (
-            <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-full text-xs font-bold animate-pulse">
-              <Radio size={14} className="animate-spin text-emerald-500" />
-              <span>Broadcasting Live GPS for #{broadcastingOrderId.slice(-6).toUpperCase()}</span>
+            <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-full text-xs font-bold">
+              <Radio size={14} className="animate-pulse text-emerald-500" />
+              <span>Live GPS #{broadcastingOrderId.slice(-8).toUpperCase()}</span>
             </div>
           )}
+          <Link to="/profile" className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-700 dark:text-gray-200">
+            My Vehicle Profile
+          </Link>
           <button
             type="button"
             onClick={() => loadOrders(false)}
-            className="p-2 rounded-xl border border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 transition-colors"
-            title="Refresh order lists"
+            className="p-2 rounded-xl border border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 cursor-pointer"
+            title="Refresh orders"
           >
             <RefreshCw size={16} />
           </button>
@@ -242,45 +303,49 @@ const DeliveryDashboard = () => {
 
       {error && (
         <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-4 rounded-2xl text-red-700 dark:text-red-300 text-sm mb-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertCircle size={18} className="shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button onClick={() => setError('')} className="text-xs underline font-bold">Dismiss</button>
+          <div className="flex items-center gap-2"><AlertCircle size={18} /><span>{error}</span></div>
+          <button onClick={() => setError('')} className="text-xs underline font-bold cursor-pointer">Dismiss</button>
         </div>
       )}
 
       {gpsError && (
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 p-4 rounded-2xl text-amber-800 dark:text-amber-300 text-xs mb-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <MapPinOff size={18} className="shrink-0 text-amber-600" />
-            <span>{gpsError}</span>
-          </div>
-          <button onClick={() => setGpsError('')} className="text-xs underline font-bold">Dismiss</button>
+          <div className="flex items-center gap-2"><MapPinOff size={18} /><span>{gpsError}</span></div>
+          <button onClick={() => setGpsError('')} className="text-xs underline font-bold cursor-pointer">Dismiss</button>
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 dark:border-gray-800 mb-6">
+      <div className="flex border-b border-gray-200 dark:border-gray-800 mb-6 overflow-x-auto">
         <button
-          onClick={() => setActiveTab('assigned')}
-          className={`py-3 px-6 font-bold text-sm border-b-2 transition-colors cursor-pointer ${
-            activeTab === 'assigned'
+          onClick={() => setActiveTab('active')}
+          className={`py-3 px-5 font-bold text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'active'
               ? 'border-primary text-primary dark:text-emerald-400 dark:border-emerald-400'
-              : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
-          My Active Deliveries ({assignedOrders.length})
+          Active Deliveries ({activeDeliveries.length})
         </button>
         <button
           onClick={() => setActiveTab('available')}
-          className={`py-3 px-6 font-bold text-sm border-b-2 transition-colors cursor-pointer ${
+          className={`py-3 px-5 font-bold text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'available'
               ? 'border-primary text-primary dark:text-emerald-400 dark:border-emerald-400'
-              : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
           Available Pickups ({availableOrders.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('history')}
+          className={`py-3 px-5 font-bold text-sm border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'history'
+              ? 'border-primary text-primary dark:text-emerald-400 dark:border-emerald-400'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <History size={15} /> Delivery History ({deliveryHistory.length})
         </button>
       </div>
 
@@ -291,25 +356,19 @@ const DeliveryDashboard = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* Order Cards List (Left Side) */}
           <div className="lg:col-span-6 space-y-4">
-            
-            {/* 1. Assigned Orders */}
-            {activeTab === 'assigned' && assignedOrders.length === 0 && (
+            {activeTab === 'active' && activeDeliveries.length === 0 && (
               <div className="bg-white dark:bg-gray-900 p-8 rounded-2xl border border-gray-200 dark:border-gray-800 text-center space-y-3">
                 <Truck size={36} className="text-gray-400 mx-auto" />
-                <h3 className="font-bold text-base text-gray-800 dark:text-gray-200">No active deliveries assigned</h3>
-                <p className="text-xs text-gray-500">Check the 'Available Pickups' tab to claim ready orders from local farms.</p>
+                <h3 className="font-bold text-base text-gray-800 dark:text-gray-200">No Active Assigned Deliveries</h3>
+                <p className="text-xs text-gray-500">Check Available Pickups to claim ready farm orders.</p>
               </div>
             )}
 
-            {activeTab === 'assigned' && assignedOrders.map((order) => {
+            {activeTab === 'active' && activeDeliveries.map((order) => {
               const isOrderBroadcasting = broadcastingOrderId === order._id;
-              const isCompleted = order.deliveryStatus === 'Delivered' || order.deliveryStatus === 'Cancelled';
-
               return (
-                <div 
+                <div
                   key={order._id}
                   onClick={() => setSelectedOrderForMap(order)}
                   className={`p-5 rounded-2xl border transition-all cursor-pointer bg-white dark:bg-gray-900 ${
@@ -320,26 +379,22 @@ const DeliveryDashboard = () => {
                 >
                   <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-gray-800">
                     <div>
-                      <span className="text-xs font-mono font-bold text-gray-400">Order #{order._id.slice(-6).toUpperCase()}</span>
-                      <h4 className="font-black text-sm text-gray-900 dark:text-white mt-0.5">₹{order.totalAmount} &bull; {order.paymentMethod}</h4>
+                      <span className="text-xs font-mono font-bold text-gray-400">Order #{order._id.slice(-8).toUpperCase()}</span>
+                      <h4 className="font-black text-sm text-gray-900 dark:text-white mt-0.5">
+                        ₹{order.totalAmount} &bull; {order.paymentMethod}
+                      </h4>
                     </div>
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase ${
-                      order.deliveryStatus === 'Delivered'
-                        ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300'
-                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                    }`}>
+                    <span className="px-2.5 py-1 rounded-full text-xs font-black uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                       {order.deliveryStatus}
                     </span>
                   </div>
 
-                  {/* Pickup and Dropoff Address Details */}
                   <div className="py-3 space-y-3 text-xs">
-                    {/* Farm Pickup */}
                     <div className="flex items-start gap-2.5">
                       <MapPin size={16} className="text-[#0F5A32] shrink-0 mt-0.5" />
                       <div>
                         <span className="font-bold text-gray-700 dark:text-gray-300 block">
-                          Pickup: {order.pickupLocation?.farmName || order.items[0]?.farmer?.farmName || 'Farm'}
+                          Pickup: {order.pickupLocation?.farmName || order.items?.[0]?.farmer?.farmName || 'Farm'}
                         </span>
                         <p className="text-gray-500 text-[11px]">
                           {order.pickupLocation?.address || `${order.pickupLocation?.district || ''}, ${order.pickupLocation?.state || ''}`}
@@ -357,7 +412,6 @@ const DeliveryDashboard = () => {
                       </div>
                     </div>
 
-                    {/* Customer Dropoff */}
                     <div className="flex items-start gap-2.5">
                       <MapPin size={16} className="text-[#ea580c] shrink-0 mt-0.5" />
                       <div>
@@ -367,11 +421,6 @@ const DeliveryDashboard = () => {
                         <p className="text-gray-500 text-[11px]">
                           {order.shippingAddress?.houseFlat} {order.shippingAddress?.streetArea}, {order.shippingAddress?.city} - {order.shippingAddress?.pincode}
                         </p>
-                        {order.shippingAddress?.deliveryInstructions && (
-                          <p className="text-amber-600 dark:text-amber-400 text-[10px] italic mt-0.5">
-                            Note: "{order.shippingAddress.deliveryInstructions}"
-                          </p>
-                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -386,139 +435,273 @@ const DeliveryDashboard = () => {
                     </div>
                   </div>
 
-                  {/* Workflow Actions */}
                   <div className="pt-3 border-t border-gray-100 dark:border-gray-800 flex flex-wrap items-center justify-between gap-2">
-                    {!isCompleted ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleGpsBroadcast(order);
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                          isOrderBroadcasting
-                            ? 'bg-red-600 hover:bg-red-700 text-white shadow-sm'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200'
-                        }`}
-                      >
-                        <Radio size={13} className={isOrderBroadcasting ? 'animate-pulse' : ''} />
-                        {isOrderBroadcasting ? 'Stop GPS Broadcast' : 'Transmit Live GPS'}
-                      </button>
-                    ) : (
-                      <span className="text-xs text-gray-400 font-medium italic">Delivery Complete</span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleGpsBroadcast(order);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                        isOrderBroadcasting
+                          ? 'bg-red-600 hover:bg-red-700 text-white'
+                          : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200'
+                      }`}
+                    >
+                      <Radio size={13} />
+                      {isOrderBroadcasting ? 'Stop GPS' : 'Live GPS'}
+                    </button>
 
-                    {order.deliveryStatus === 'Pickup Pending' && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStatusTransition(order._id, 'Picked Up');
-                        }}
-                        className="bg-primary hover:bg-[#0c4a29] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        Confirm Farm Pickup &rarr;
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {order.deliveryStatus === 'Pickup Pending' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={(e) => { e.stopPropagation(); handleReject(order._id); }}
+                            className="bg-red-50 text-red-700 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <XCircle size={13} /> Decline
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={(e) => { e.stopPropagation(); handleStatusTransition(order._id, 'Picked Up'); }}
+                            className="bg-primary hover:bg-[#0c4a29] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                          >
+                            Confirm Pickup &rarr;
+                          </button>
+                        </>
+                      )}
 
-                    {order.deliveryStatus === 'Picked Up' && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStatusTransition(order._id, 'Out for Delivery');
-                        }}
-                        className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        Start Route to Customer &rarr;
-                      </button>
-                    )}
+                      {order.deliveryStatus === 'Picked Up' && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={(e) => { e.stopPropagation(); handleStatusTransition(order._id, 'Out for Delivery'); }}
+                          className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          Start Out for Delivery &rarr;
+                        </button>
+                      )}
 
-                    {order.deliveryStatus === 'Out for Delivery' && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStatusTransition(order._id, 'Delivered');
-                        }}
-                        className="bg-green-600 hover:bg-green-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        Confirm Order Delivered ✓
-                      </button>
-                    )}
+                      {order.deliveryStatus === 'Out for Delivery' && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={(e) => { e.stopPropagation(); openProofModal(order); }}
+                          className="bg-green-600 hover:bg-green-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Camera size={14} /> Capture Proof &amp; Complete
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
             })}
 
-            {/* 2. Available Orders to Accept */}
-            {activeTab === 'available' && availableOrders.length === 0 && (
-              <div className="bg-white dark:bg-gray-900 p-8 rounded-2xl border border-gray-200 dark:border-gray-800 text-center space-y-3">
-                <CheckCircle size={36} className="text-emerald-500 mx-auto" />
-                <h3 className="font-bold text-base text-gray-800 dark:text-gray-200">All pickups currently assigned</h3>
-                <p className="text-xs text-gray-500">New farmer orders will appear here as soon as farmers prepare produce.</p>
-              </div>
+            {activeTab === 'available' && (
+              availableOrders.length === 0 ? (
+                <div className="bg-white dark:bg-gray-900 p-8 rounded-2xl border border-gray-200 dark:border-gray-800 text-center space-y-2">
+                  <CheckCircle size={36} className="text-emerald-500 mx-auto" />
+                  <h3 className="font-bold text-base text-gray-800 dark:text-gray-200">No Unassigned Pickups</h3>
+                  <p className="text-xs text-gray-500">New ready pickups from farmers will appear here automatically.</p>
+                </div>
+              ) : (
+                availableOrders.map((order) => (
+                  <div key={order._id} className="p-5 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs text-gray-400">
+                        Pickup #{order._id.slice(-8).toUpperCase()} ({order.itemCount || 1} items)
+                      </span>
+                      <span className="font-black text-sm text-primary dark:text-emerald-400">₹{order.totalAmount}</span>
+                    </div>
+                    <div className="text-xs space-y-1">
+                      <p className="font-bold text-gray-800 dark:text-gray-200">
+                        Pickup Farm: {order.pickupSummary?.farmName || 'Local Farm'} ({order.pickupSummary?.district || 'Tamil Nadu'})
+                      </p>
+                      <p className="text-gray-500">
+                        Dropoff Area: {order.dropoffSummary?.city || 'City'} {order.dropoffSummary?.pincode ? `- ${order.dropoffSummary.pincode}` : ''}
+                      </p>
+                      <p className="text-[11px] text-gray-400 italic">Exact customer contact is unlocked after you accept this pickup.</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => handleAccept(order._id)}
+                      className="w-full bg-primary hover:bg-[#0c4a29] text-white py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle size={14} /> Accept &amp; Claim Pickup
+                    </button>
+                  </div>
+                ))
+              )
             )}
 
-            {activeTab === 'available' && availableOrders.map((order) => (
-              <div key={order._id} className="p-5 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs text-gray-400">Order #{order._id.slice(-6).toUpperCase()}</span>
-                  <span className="font-black text-sm text-primary dark:text-emerald-400">₹{order.totalAmount}</span>
+            {activeTab === 'history' && (
+              deliveryHistory.length === 0 ? (
+                <div className="bg-white dark:bg-gray-900 p-8 rounded-2xl border border-gray-200 dark:border-gray-800 text-center text-xs text-gray-500">
+                  No completed or cancelled deliveries yet.
                 </div>
-                <div className="text-xs space-y-1">
-                  <p className="font-bold text-gray-800 dark:text-gray-200">
-                    Pickup: {order.items[0]?.farmer?.farmName || 'Local Farm'} ({order.items[0]?.farmer?.location?.district || 'Tamil Nadu'})
-                  </p>
-                  <p className="text-gray-500">
-                    Deliver To: {order.shippingAddress?.city} - {order.shippingAddress?.pincode}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={() => handleAccept(order._id)}
-                  className="w-full bg-primary hover:bg-[#0c4a29] text-white py-2.5 rounded-xl font-bold text-xs shadow-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle size={14} /> Accept &amp; Assign to Me
-                </button>
-              </div>
-            ))}
-
+              ) : (
+                deliveryHistory.map((order) => (
+                  <div
+                    key={order._id}
+                    onClick={() => setSelectedOrderForMap(order)}
+                    className="p-5 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 space-y-3 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold text-gray-500">#{order._id.slice(-8).toUpperCase()}</span>
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                        order.deliveryStatus === 'Delivered' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'
+                      }`}>
+                        {order.deliveryStatus}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-600 dark:text-gray-300 font-bold">
+                      {order.shippingAddress?.recipientName} • {order.shippingAddress?.city} • ₹{order.totalAmount}
+                    </p>
+                    {order.deliveryProof?.image && (
+                      <div className="flex items-center gap-3 pt-2 border-t border-gray-100 dark:border-gray-800">
+                        <img
+                          src={resolveMediaUrl(order.deliveryProof.image)}
+                          alt="Proof"
+                          className="w-16 h-16 rounded-xl object-cover border border-gray-200 dark:border-gray-700"
+                        />
+                        <div className="text-xs">
+                          <span className="font-bold text-emerald-600 dark:text-emerald-400 block">Proof Uploaded</span>
+                          {order.deliveryProof.capturedAt && (
+                            <span className="text-gray-400 block">{new Date(order.deliveryProof.capturedAt).toLocaleString('en-IN')}</span>
+                          )}
+                          {order.deliveryProof.note && <span className="text-gray-500">{order.deliveryProof.note}</span>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )
+            )}
           </div>
 
-          {/* Interactive Route Map (Right Side) */}
           <div className="lg:col-span-6 sticky top-20">
             {selectedOrderForMap ? (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="font-black text-sm text-gray-800 dark:text-gray-200">
-                    Route Map: #{selectedOrderForMap._id.slice(-6).toUpperCase()}
+                    Route Map: #{selectedOrderForMap._id.slice(-8).toUpperCase()}
                   </h3>
-                  <span className="text-xs text-gray-400">Live Logistics View</span>
+                  <span className="text-xs text-gray-400">Live Logistics Route &amp; ETA</span>
                 </div>
-
                 <DeliveryMap
                   pickupLocation={selectedOrderForMap.pickupLocation}
                   deliveryLocation={selectedOrderForMap.shippingAddress?.location}
-                  liveLocation={selectedOrderForMap.liveLocation || (broadcastingOrderId === selectedOrderForMap._id ? broadcastCoords : null)}
+                  liveLocation={
+                    broadcastingOrderId === selectedOrderForMap._id && broadcastCoords
+                      ? broadcastCoords
+                      : selectedOrderForMap.liveLocation
+                  }
                   deliveryStatus={selectedOrderForMap.deliveryStatus}
                   estimatedArrivalMinutes={selectedOrderForMap.estimatedArrivalMinutes}
                 />
               </div>
             ) : (
               <div className="h-64 rounded-2xl border border-dashed border-gray-300 dark:border-gray-800 flex items-center justify-center text-gray-400 text-xs">
-                Select an order to inspect route and map
+                Select an assigned delivery order to view interactive map &amp; route
               </div>
             )}
           </div>
-
         </div>
       )}
 
+      {/* Delivery Proof Upload Modal */}
+      {proofModalOrder && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUploadDeliveryProof}
+            className="bg-white dark:bg-gray-900 rounded-3xl max-w-md w-full p-6 border border-gray-200 dark:border-gray-800 shadow-2xl space-y-4"
+          >
+            <div className="flex justify-between items-center border-b border-gray-100 dark:border-gray-800 pb-3">
+              <div>
+                <h3 className="font-black text-base text-gray-900 dark:text-white">Delivery Proof Photo</h3>
+                <p className="text-xs text-gray-400">Order #{proofModalOrder._id.slice(-8).toUpperCase()}</p>
+              </div>
+              <button type="button" onClick={() => setProofModalOrder(null)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+            </div>
+
+            {proofPreview ? (
+              <div className="rounded-2xl overflow-hidden bg-black aspect-video flex items-center justify-center">
+                <img src={proofPreview} alt="Delivery proof preview" className="w-full h-full object-contain" />
+              </div>
+            ) : (
+              <div className="p-6 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-2xl text-center text-xs text-gray-500">
+                Capture or select a proof photo to confirm handover to {proofModalOrder.shippingAddress?.recipientName}.
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setProofCameraOpen(true)}
+                className="flex-1 bg-primary hover:bg-[#0c4a29] text-white py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Camera size={15} /> {proofPreview ? 'Retake Camera Photo' : 'Capture Camera Photo'}
+              </button>
+              <label className="flex-1 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                <Upload size={15} /> Upload Photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleProofFileSelect(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-gray-600 dark:text-gray-300 block mb-1">Delivery Note</label>
+              <input
+                type="text"
+                value={proofNote}
+                onChange={(e) => setProofNote(e.target.value)}
+                placeholder="Handed to recipient at gate"
+                className="input-field text-xs"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setProofModalOrder(null)}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!proofFile || uploadingProof}
+                className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {uploadingProof ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle size={15} />}
+                Upload Proof &amp; Mark Delivered
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <CameraCapture
+        isOpen={proofCameraOpen}
+        onClose={() => setProofCameraOpen(false)}
+        onCapture={(file, url) => handleProofFileSelect(file, url)}
+        title="Capture Delivery Proof"
+        subtitle="Frame the delivered package cleanly"
+        defaultFacingMode="environment"
+      />
     </div>
   );
 };

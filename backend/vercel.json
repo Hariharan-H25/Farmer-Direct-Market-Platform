@@ -6,6 +6,7 @@
       "use": "@vercel/node",
       "config": {
         "includeFiles": [
+          "config/**",
           "routes/**",
           "controllers/**",
           "models/**",

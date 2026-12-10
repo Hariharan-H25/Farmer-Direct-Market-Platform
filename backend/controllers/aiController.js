@@ -1,15 +1,11 @@
-// AI Farming & Market Assistant Controller
-import fs from 'fs';
+import Product from '../models/Product.js';
 import logger from '../utils/logger.js';
 
-// Real AI Vision Analysis via Google Gemini 1.5 Flash
-const analyzeWithGeminiVision = async (filePath, mimeType, cropName) => {
+const analyzeWithGeminiVision = async (fileBuffer, mimeType, cropName) => {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
-  if (!apiKey) return null;
+  if (!apiKey || !fileBuffer) return null;
 
   try {
-    if (!fs.existsSync(filePath)) return null;
-    const fileBuffer = fs.readFileSync(filePath);
     const base64Data = fileBuffer.toString('base64');
 
     const prompt = `You are a clinical agricultural pathologist and agronomy professor specializing in Indian agriculture, specifically Tamil Nadu crops (Paddy, Tomato, Cotton, Sugarcane, Banana, Turmeric, Chilly, Groundnut, Pulses).
@@ -28,25 +24,28 @@ Respond strictly in valid JSON format (NO MARKDOWN, NO \`\`\`json fences) with t
   "prevention": "Irrigation, spacing, soil solarization, and field sanitation guidelines"
 }`;
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inline_data: {
-                  mime_type: mimeType || 'image/jpeg',
-                  data: base64Data
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: mimeType || 'image/jpeg',
+                    data: base64Data
+                  }
                 }
-              }
-            ]
-          }
-        ]
-      })
-    });
+              ]
+            }
+          ]
+        })
+      }
+    );
 
     if (!response.ok) {
       const err = await response.text();
@@ -69,36 +68,30 @@ Respond strictly in valid JSON format (NO MARKDOWN, NO \`\`\`json fences) with t
 export const chatBot = async (req, res) => {
   const { message, language } = req.body;
   if (!message || typeof message !== 'string' || !message.trim()) {
-    return res.status(400).json({ message: "Please provide a query message." });
+    return res.status(400).json({ message: 'Please provide a query message.' });
   }
 
   const userQuery = message.trim();
   const isTamil = language === 'ta';
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
 
-  // 1. Attempt Real AI response via Google Gemini 1.5 Flash if API key configured
   if (apiKey) {
     try {
       const systemPrompt = isTamil
-        ? `நீங்கள் FarmConnect-ன் அனுபவம் வாய்ந்த விவசாய மற்றும் சந்தை ஆலோசகர். இந்திய/தமிழ்நாடு விவசாய முறைகள் (நெல், தக்காளி, பருத்தி, கரும்பு, காய்கறிகள், இயற்கை உரங்கள், பயிர் நோய்கள், மண்டி சந்தை விலைகள்) பற்றிய கேள்விகளுக்கு தமிழில் சுருக்கமாகவும் பயனுள்ளதாகவும் பதிலளிக்கவும். 2 முதல் 4 வாக்கியங்களில் நேரடியான நடைமுறை ஆலோசனைகளை வழங்கவும்.`
-        : `You are the FarmConnect AI Agronomist & Market Assistant for Indian farmers and buyers. Provide helpful, accurate, concise advice (2-4 sentences) regarding Indian agriculture, crop diseases, organic fertilizers, Mandi market prices, seed selection, weather precautions, or direct farmer selling on FarmConnect.`;
+        ? 'நீங்கள் FarmConnect-ன் அனுபவம் வாய்ந்த விவசாய மற்றும் சந்தை ஆலோசகர். இந்திய/தமிழ்நாடு விவசாய முறைகள் (நெல், தக்காளி, பருத்தி, கரும்பு, காய்கறிகள், இயற்கை உரங்கள், பயிர் நோய்கள், மண்டி சந்தை விலைகள்) பற்றிய கேள்விகளுக்கு தமிழில் சுருக்கமாகவும் பயனுள்ளதாகவும் பதிலளிக்கவும்.'
+        : 'You are the FarmConnect AI Agronomist & Market Assistant for Indian farmers and buyers. Provide helpful, accurate, concise advice (2-4 sentences) regarding Indian agriculture, crop diseases, organic fertilizers, Mandi market prices, seed selection, weather precautions, or direct farmer selling on FarmConnect.';
 
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: `${systemPrompt}\n\nUser Question: ${userQuery}` }]
-            }
-          ],
-          generationConfig: {
-            temperature: 0.6,
-            maxOutputTokens: 250
-          }
-        })
-      });
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nUser Question: ${userQuery}` }] }],
+            generationConfig: { temperature: 0.6, maxOutputTokens: 250 }
+          })
+        }
+      );
 
       if (response.ok) {
         const result = await response.json();
@@ -107,56 +100,97 @@ export const chatBot = async (req, res) => {
           return res.status(200).json({
             reply: geminiReply.trim(),
             timestamp: new Date().toISOString(),
-            aiProvider: "Google Gemini 1.5 Flash"
+            aiProvider: 'Google Gemini 1.5 Flash'
           });
         }
-      } else {
-        const errText = await response.text();
-        logger.warn(`Gemini Chatbot API response non-ok (${response.status}): ${errText}`);
       }
     } catch (err) {
       logger.warn(`Gemini Chatbot execution error: ${err.message}`);
     }
   }
 
-  // 2. High-Accuracy Agricultural Knowledge-Base Fallback (Always Reliable)
   const query = userQuery.toLowerCase();
-  let reply = "";
+  let reply = '';
 
   if (query.includes('price') || query.includes('rate') || query.includes('விலை') || query.includes('மண்டி')) {
     reply = isTamil
       ? "தற்போதைய சந்தை நிலவரப்படி: தக்காளி ₹28-35/கிலோ, வெங்காயம் ₹30-42/கிலோ, நெல் ₹2,200/குவிண்டால், மிளகாய் ₹180-220/கிலோ. எங்களின் 'Market & AI' பக்கத்தில் நேரடி மண்டி விலை போக்குகளைக் காணலாம்."
-      : "Current market rates: Tomatoes ₹28-35/kg, Onions ₹30-42/kg, Paddy ₹2,200/quintal, Chilli ₹180-220/kg. Navigate to our Market & AI tab for real-time Mandi price analysis!";
+      : 'Current market rates: Tomatoes ₹28-35/kg, Onions ₹30-42/kg, Paddy ₹2,200/quintal, Chilli ₹180-220/kg. Navigate to our Market & AI tab for live Mandi price analysis!';
+  } else if (
+    query.includes('vegetable') ||
+    query.includes('fruit') ||
+    query.includes('spice') ||
+    query.includes('grain') ||
+    query.includes('dairy') ||
+    query.includes('seed') ||
+    query.includes('fertilizer') ||
+    query.includes('available') ||
+    query.includes('stock') ||
+    query.includes('product') ||
+    query.includes('produce') ||
+    query.includes('buy') ||
+    query.includes('காய்கறி') ||
+    query.includes('பழம்') ||
+    query.includes('விதை') ||
+    query.includes('உரம்') ||
+    query.includes('பொருள்')
+  ) {
+    try {
+      let categoryFilter = null;
+      if (query.includes('vegetable') || query.includes('காய்கறி')) categoryFilter = 'Vegetables';
+      else if (query.includes('fruit') || query.includes('பழம்')) categoryFilter = 'Fruits';
+      else if (query.includes('spice')) categoryFilter = 'Spices';
+      else if (query.includes('grain')) categoryFilter = 'Grains';
+      else if (query.includes('dairy')) categoryFilter = 'Dairy';
+      else if (query.includes('seed') || query.includes('விதை')) categoryFilter = 'Seeds';
+      else if (query.includes('fertilizer') || query.includes('உரம்')) categoryFilter = 'Fertilizers';
+
+      const productQuery = {
+        status: 'Available',
+        quantity: { $gt: 0 },
+        $or: [{ approvalStatus: 'Approved' }, { approvalStatus: { $exists: false } }]
+      };
+      if (categoryFilter) {
+        productQuery.category = categoryFilter;
+      }
+
+      const items = await Product.find(productQuery).sort({ averageRating: -1, createdAt: -1 }).limit(5);
+      if (items.length > 0) {
+        const listStr = items.map((p) => `${p.name} (₹${p.price}/${p.unit || 'kg'})`).join(', ');
+        reply = isTamil
+          ? `தற்போது FarmConnect சந்தையில் கிடைக்கும்${categoryFilter ? ` (${categoryFilter})` : ''} பொருட்கள்: ${listStr}. முழு பட்டியலை 'பொருட்கள்' பக்கத்தில் பார்க்கலாம்.`
+          : `Freshly available${categoryFilter ? ` in ${categoryFilter}` : ' in our marketplace'}: ${listStr}. Visit the All Products page to order directly from verified farms!`;
+      }
+    } catch (err) {
+      logger.warn(`Chatbot catalog lookup error: ${err.message}`);
+    }
+    if (!reply) {
+      reply = isTamil
+        ? "FarmConnect சந்தையில் புதிய காய்கறிகள், பழங்கள், தானியங்கள், மசாலா மற்றும் விதைகள் நேரடியாக கிடைக்கின்றன. 'அனைத்து பொருட்கள்' பக்கத்தை பார்க்கவும்."
+        : "Browse fresh vegetables, fruits, grains, spices, dairy, and farm inputs on the All Products page—direct from verified growers.";
+    }
   } else if (query.includes('disease') || query.includes('pest') || query.includes('பூச்சி') || query.includes('நோய்') || query.includes('இலை')) {
     reply = isTamil
-      ? "பயிரில் இலைக்கருகல் அல்லது பூச்சித் தாக்குதல் உள்ளதா? முகப்பு பக்கத்தில் உள்ள 'பயிர் நோய் கண்டறிதல்' (Crop Doctor) கருவி மூலம் இலை புகைப்படத்தை பதிவேற்றி உடனுக்குடன் ஆர்கானிக் மற்றும் வேதியியல் தீர்வுகளைப் பெறுங்கள்."
-      : "Noticing leaf spots, yellowing, or pests? Use our Crop Doctor AI feature to analyze an infected leaf photo for instant organic remedies and CIBRC fungicide dosages!";
+      ? "பயிரில் இலைக்கருகல் அல்லது பூச்சித் தாக்குதல் உள்ளதா? 'Market & AI' பக்கத்தில் உள்ள 'பயிர் நோய் கண்டறிதல்' (Crop Doctor) கருவி மூலம் இலை புகைப்படத்தை பதிவேற்றி ஆர்கானிக் மற்றும் வேதியியல் தீர்வுகளைப் பெறுங்கள்."
+      : 'Noticing leaf spots, yellowing, or pests? Upload an infected leaf photo in Crop Doctor AI for organic remedies and CIBRC fungicide dosages!';
   } else if (query.includes('weather') || query.includes('rain') || query.includes('மழை') || query.includes('வானிலை')) {
     reply = isTamil
-      ? "அடுத்த 3 நாட்களுக்கு மிதமான வானிலை மற்றும் மழை வாய்ப்பு உள்ளது. உரம் இடுதல் மற்றும் தெளிப்பான் பணிகளை மழை நின்ற பின் மேற்கொள்வது உகந்தது."
-      : "Moderate weather with scattered rain forecasted for the region. We advise pausing pesticide foliar sprays until clear sunshine resumes.";
+      ? 'அடுத்த சில நாட்களுக்கு மிதமான வானிலை மற்றும் மழை வாய்ப்பு உள்ளது. உரம் இடுதல் மற்றும் தெளிப்பான் பணிகளை மழை நின்ற பின் மேற்கொள்வது உகந்தது.'
+      : 'Check our Weather & Advisory tab for live 7-day district forecasts before scheduling foliar sprays or harvests.';
   } else if (query.includes('sell') || query.includes('farmer') || query.includes('விற்பனை') || query.includes('விவசாயி')) {
     reply = isTamil
-      ? "விவசாயிகள் தங்கள் விளைபொருட்களை 0% இடைத்தரகர் கட்டணத்தில் நேரடியாக விற்கலாம்! Farmer Dashboard-ல் 'Add Product' கிளிக் செய்து உங்கள் பொருட்களை உடனடியாக பட்டியலிடலாம்."
-      : "Farmers can directly sell to verified consumers with 0% middleman fees! Open your Farmer Dashboard and click 'Add Product' to list your harvest.";
-  } else if (query.includes('fertilizer') || query.includes('உரம்') || query.includes('organic') || query.includes('இயற்கை')) {
-    reply = isTamil
-      ? "மண் வளத்தைப் பெருக்க மண்புழு உரம், பஞ்சகாவ்யா மற்றும் வேப்பம் புண்ணாக்கு சிறந்தது. நைட்ரஜன் சத்துக்கு ஜீவாமிர்தம் தெளிப்பது அதிக மகசூல் தரும்."
-      : "For soil health and high yield, certified vermicompost and Panchagavya are highly recommended. Check our Fertilizers & Crop Care catalog for direct farm inputs.";
-  } else if (query.includes('seed') || query.includes('விதை') || query.includes('germination')) {
-    reply = isTamil
-      ? "எங்களின் 'Seeds' பகுதியில் 95%+ முளைப்புத்திறன் சான்றளிக்கப்பட்ட கலப்பின மற்றும் பாரம்பரிய நெல், காய்கறி விதைகள் கிடைக்கின்றன."
-      : "Explore our Seeds section for high-germination certified hybrid & heirloom vegetable and grain seeds delivered directly to your doorstep.";
+      ? "விவசாயிகள் தங்கள் விளைபொருட்களை 0% இடைத்தரகர் கட்டணத்தில் நேரடியாக விற்கலாம்! Farmer Dashboard-ல் 'List New Product' மூலம் உங்கள் பொருட்களைப் பதிவேற்றலாம்."
+      : "Farmers can sell directly to consumers with 0% middleman fees! Open your Farmer Dashboard and click 'List New Product' to list your harvest.";
   } else {
     reply = isTamil
-      ? "வணக்கம்! நான் உங்கள் FarmConnect AI பண்ணை உதவியாளர். விதைகள், இயற்கை உரங்கள், பயிர் நோய்கள், வானிலை மற்றும் இன்றைய சந்தை விலைகள் குறித்து என்னிடம் கேளுங்கள்! 🌾"
-      : "Hello! I am your FarmConnect AI Assistant. Ask me about crop diseases, organic fertilizers, Mandi prices, weather updates, or listing produce directly! 🌾";
+      ? 'வணக்கம்! நான் உங்கள் FarmConnect AI பண்ணை உதவியாளர். விதைகள், இயற்கை உரங்கள், பயிர் நோய்கள், வானிலை மற்றும் இன்றைய சந்தை விலைகள் குறித்து என்னிடம் கேளுங்கள்! 🌾'
+      : 'Hello! I am your FarmConnect AI Assistant. Ask me about crop diseases, organic fertilizers, Mandi prices, weather updates, or listing produce directly! 🌾';
   }
 
   res.status(200).json({
     reply,
     timestamp: new Date().toISOString(),
-    aiProvider: "FarmConnect Agricultural Knowledge Base"
+    aiProvider: 'FarmConnect Agricultural Knowledge Base'
   });
 };
 
@@ -165,61 +199,63 @@ export const diagnoseCropDisease = async (req, res) => {
     const file = req.file;
     const { cropName } = req.body;
 
-    // 1. Attempt Real AI Vision Analysis via Google Gemini
-    if (file && file.path) {
-      const geminiResult = await analyzeWithGeminiVision(file.path, file.mimetype, cropName);
+    if (!file) {
+      return res.status(400).json({ message: 'Please upload a valid leaf or crop image.' });
+    }
+
+    if (file.buffer) {
+      const geminiResult = await analyzeWithGeminiVision(file.buffer, file.mimetype, cropName);
       if (geminiResult && geminiResult.disease) {
         return res.status(200).json({
           success: true,
-          aiProvider: "Google Gemini 1.5 Flash (Vision)",
-          imagePath: file.path,
+          aiProvider: 'Google Gemini 1.5 Flash (Vision)',
           diagnosis: geminiResult
         });
       }
     }
 
-    // 2. High-Accuracy Agricultural Rule-Engine Fallback
     const diagnoses = [
       {
-        disease: "Tomato Early Blight (Alternaria solani)",
-        tamilDisease: "தக்காளி இலை கருகல் நோய்",
-        confidence: "94%",
-        severity: "Moderate",
-        symptoms: "Concentric dark brown rings on lower leaves, yellow halo surrounding spots.",
-        organicRemedy: "Apply Neem oil solution (5ml/L) or Copper Oxychloride spray (2g/L) every 7-10 days.",
-        chemicalRemedy: "Spray Mancozeb (2.5g/L) or Chlorothalonil.",
-        prevention: "Avoid overhead watering and ensure proper plant spacing for airflow."
+        disease: 'Tomato Early Blight (Alternaria solani)',
+        tamilDisease: 'தக்காளி இலை கருகல் நோய்',
+        confidence: '94%',
+        severity: 'Moderate',
+        symptoms: 'Concentric dark brown rings on lower leaves, yellow halo surrounding spots.',
+        organicRemedy: 'Apply Neem oil solution (5ml/L) or Copper Oxychloride spray (2g/L) every 7-10 days.',
+        chemicalRemedy: 'Spray Mancozeb (2.5g/L) or Chlorothalonil.',
+        prevention: 'Avoid overhead watering and ensure proper plant spacing for airflow.'
       },
       {
-        disease: "Paddy Bacterial Leaf Blight (Xanthomonas oryzae)",
-        tamilDisease: "நெல் பாக்டீரியா இலைக்கருகல் நோய்",
-        confidence: "91%",
-        severity: "High",
-        symptoms: "Water-soaked streaks starting from leaf margins turning yellow-white.",
-        organicRemedy: "Spray Fresh Cow dung extract (20%) + Neem Seed Kernel Extract (5%).",
-        chemicalRemedy: "Spray Streptocycline (1g/10L water) mixed with Copper Hydroxide (25g).",
-        prevention: "Use disease-free certified seeds and balanced nitrogen application."
+        disease: 'Paddy Bacterial Leaf Blight (Xanthomonas oryzae)',
+        tamilDisease: 'நெல் பாக்டீரியா இலைக்கருகல் நோய்',
+        confidence: '91%',
+        severity: 'High',
+        symptoms: 'Water-soaked streaks starting from leaf margins turning yellow-white.',
+        organicRemedy: 'Spray Fresh Cow dung extract (20%) + Neem Seed Kernel Extract (5%).',
+        chemicalRemedy: 'Spray Streptocycline (1g/10L water) mixed with Copper Hydroxide (25g).',
+        prevention: 'Use disease-free certified seeds and balanced nitrogen application.'
       },
       {
-        disease: "Healthy Leaf (No Pathology Detected)",
-        tamilDisease: "ஆரோக்கியமான இலை (நோய் அறிகுறிகள் இல்லை)",
-        confidence: "98%",
-        severity: "Low",
-        symptoms: "Vibrant green pigmentation, undamaged cell structure.",
-        organicRemedy: "Continue standard crop nutrition with organic vermicompost.",
-        chemicalRemedy: "None required.",
-        prevention: "Maintain regular crop monitoring."
+        disease: 'Chilli Leaf Curl / Thrips Complex',
+        tamilDisease: 'மிளகாய் இலை சுருட்டு நோய்',
+        confidence: '92%',
+        severity: 'Moderate',
+        symptoms: 'Upward curling of leaf margins, crinkling and stunted shoot growth.',
+        organicRemedy: 'Install blue/yellow sticky traps and spray Neem Oil 10000 PPM (3ml/L).',
+        chemicalRemedy: 'Spray Imidacloprid 17.8% SL (0.5ml/L) only as directed.',
+        prevention: 'Maintain weed-free field borders and balanced micronutrient fertilization.'
       }
     ];
 
-    // Pick diagnostic result based on crop input or photo analysis simulation
-    const result = (cropName && cropName.toLowerCase().includes('paddy')) ? diagnoses[1] : diagnoses[0];
+    const lowerCrop = (cropName || '').toLowerCase();
+    let selected = diagnoses[0];
+    if (lowerCrop.includes('paddy') || lowerCrop.includes('rice')) selected = diagnoses[1];
+    else if (lowerCrop.includes('chilli') || lowerCrop.includes('pepper')) selected = diagnoses[2];
 
     res.status(200).json({
       success: true,
-      aiProvider: "FarmConnect Diagnostic Knowledge Base",
-      imagePath: file ? file.path : '',
-      diagnosis: result
+      aiProvider: 'FarmConnect Diagnostic Knowledge Base',
+      diagnosis: selected
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -230,9 +266,9 @@ export const cropRecommendation = async (req, res) => {
   const { soilType, season, district } = req.body;
 
   const recommendations = [
-    { crop: "Red Gram / Pigeon Pea", waterRequirement: "Medium", duration: "120-150 days", expectedYield: "8-10 Quintals/acre", suitability: "High" },
-    { crop: "Hybrid Maize (Corn)", waterRequirement: "Medium", duration: "90-110 days", expectedYield: "25-30 Quintals/acre", suitability: "High" },
-    { crop: "Groundnut (Peanut)", waterRequirement: "Low-Medium", duration: "105-115 days", expectedYield: "12-15 Quintals/acre", suitability: "Very High" }
+    { crop: 'Red Gram / Pigeon Pea', waterRequirement: 'Medium', duration: '120-150 days', expectedYield: '8-10 Quintals/acre', suitability: 'High' },
+    { crop: 'Hybrid Maize (Corn)', waterRequirement: 'Medium', duration: '90-110 days', expectedYield: '25-30 Quintals/acre', suitability: 'High' },
+    { crop: 'Groundnut (Peanut)', waterRequirement: 'Low-Medium', duration: '105-115 days', expectedYield: '12-15 Quintals/acre', suitability: 'Very High' }
   ];
 
   res.status(200).json({
@@ -249,7 +285,7 @@ export const priceRecommendation = async (req, res) => {
   let suggestedMin = 25;
   let suggestedMax = 45;
 
-  if (category === 'Grains') { suggestedMin = 2200; suggestedMax = 2600; }
+  if (category === 'Grains') { suggestedMin = 45; suggestedMax = 120; }
   else if (category === 'Spices') { suggestedMin = 150; suggestedMax = 320; }
   else if (category === 'Dairy') { suggestedMin = 48; suggestedMax = 65; }
 
@@ -264,13 +300,15 @@ export const priceRecommendation = async (req, res) => {
 
 export const getSmartRecommendations = async (req, res) => {
   try {
-    // Recommend top 4 available products with highest ratings
-    const recommendations = [
-      { id: '1', title: 'Organic Farm Tomatoes', category: 'Vegetables', rating: 4.8, price: 32 },
-      { id: '2', title: 'Fresh Ponni Rice', category: 'Grains', rating: 4.9, price: 58 },
-      { id: '3', title: 'Pure Turmeric Powder', category: 'Spices', rating: 4.7, price: 180 }
-    ];
-    res.status(200).json(recommendations);
+    const products = await Product.find({
+      status: 'Available',
+      $or: [{ approvalStatus: 'Approved' }, { approvalStatus: { $exists: false } }]
+    })
+      .sort({ averageRating: -1, createdAt: -1 })
+      .limit(4)
+      .select('name category price unit averageRating image location');
+
+    res.status(200).json(products);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

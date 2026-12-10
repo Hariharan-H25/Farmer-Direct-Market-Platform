@@ -22,7 +22,9 @@ export const ThemeProvider = ({ children }) => {
     }
     try {
       localStorage.setItem('fc_theme', newTheme);
-    } catch (_) {}
+    } catch {
+      // ignore storage restrictions
+    }
   }, []);
 
   const toggleTheme = useCallback(() => {

@@ -11,9 +11,11 @@ dist/
 build/
 frontend/dist/
 
-# Logs
+# Logs & runtime database backups
 *.log
 npm-debug.log*
+backend/logs/
+backend/backups/
 
 # OS files
 .DS_Store

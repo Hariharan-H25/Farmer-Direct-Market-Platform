@@ -107,7 +107,7 @@ const agriInputProducts = [
     quantity: 500,
     brand: 'IFFCO',
     location: 'Ahmedabad, GJ',
-    image: 'https://images.unsplash.com/photo-1593113543329-a1fc10bba131?auto=format&fit=crop&q=80&w=800',
+    image: '/images/farmer_harvesting.png',
     averageRating: 4.6,
   },
   {
@@ -121,7 +121,7 @@ const agriInputProducts = [
     quantity: 400,
     brand: 'Tradeindia Agro',
     location: 'Surat, GJ',
-    image: 'https://images.unsplash.com/photo-1559196307-e81880e6fc85?auto=format&fit=crop&q=80&w=800',
+    image: '/images/farmer_harvesting.png',
     averageRating: 4.4,
   },
 
@@ -151,7 +151,7 @@ const agriInputProducts = [
     quantity: 500,
     brand: 'Bayer CropScience',
     location: 'Mumbai, MH',
-    image: 'https://images.unsplash.com/photo-1416879598555-220b8b2e35a1?auto=format&fit=crop&q=80&w=800',
+    image: '/images/spices.png',
     averageRating: 4.9,
   },
   {
@@ -165,7 +165,7 @@ const agriInputProducts = [
     quantity: 600,
     brand: 'PI Industries',
     location: 'Udaipur, RJ',
-    image: 'https://images.unsplash.com/photo-1564858066579-2479e0008068?auto=format&fit=crop&q=80&w=800',
+    image: '/images/grains.png',
     averageRating: 4.5,
   },
   {
@@ -195,7 +195,7 @@ const agriInputProducts = [
     quantity: 200,
     brand: 'Falcon Garden',
     location: 'Jalandhar, PB',
-    image: 'https://images.unsplash.com/photo-1416879598555-220b8b2e35a1?auto=format&fit=crop&q=80&w=800',
+    image: '/images/spices.png',
     averageRating: 4.6,
   },
   {
@@ -209,7 +209,7 @@ const agriInputProducts = [
     quantity: 150,
     brand: 'Burgon & Ball',
     location: 'Nagpur, MH',
-    image: 'https://images.unsplash.com/photo-1593113543329-a1fc10bba131?auto=format&fit=crop&q=80&w=800',
+    image: '/images/farmer_harvesting.png',
     averageRating: 4.7,
   },
   {
@@ -253,7 +253,7 @@ const agriInputProducts = [
     quantity: 120,
     brand: 'Netafim',
     location: 'Pune, MH',
-    image: 'https://images.unsplash.com/photo-1564858066579-2479e0008068?auto=format&fit=crop&q=80&w=800',
+    image: '/images/grains.png',
     averageRating: 4.6,
   },
 
@@ -313,7 +313,7 @@ const agriInputProducts = [
     quantity: 150,
     brand: 'Supreme Industries',
     location: 'Vadodara, GJ',
-    image: 'https://images.unsplash.com/photo-1586771107445-d3ca888129ce?auto=format&fit=crop&q=80&w=800',
+    image: '/images/vegetables.png',
     averageRating: 4.6,
   },
   {
@@ -343,7 +343,7 @@ const agriInputProducts = [
     quantity: 500,
     brand: 'PCI India',
     location: 'Chennai, TN',
-    image: 'https://images.unsplash.com/photo-1559196307-e81880e6fc85?auto=format&fit=crop&q=80&w=800',
+    image: '/images/farmer_harvesting.png',
     averageRating: 4.6,
   },
   {

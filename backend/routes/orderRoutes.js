@@ -10,6 +10,8 @@ import {
   requestReturn,
   createRazorpayOrder,
   verifyRazorpayPayment,
+  markPaymentFailed,
+  processOrderRefund,
   exportOrdersCSV,
   getOrderInvoice
 } from '../controllers/orderController.js';
@@ -36,6 +38,8 @@ router.get('/export/csv', authenticateUser, exportOrdersCSV);
 // Razorpay & UPI Payment Gateway Routes
 router.post('/razorpay-order', authenticateUser, createRazorpayOrder);
 router.post('/verify-payment', authenticateUser, verifyRazorpayPayment);
+router.post('/:id/payment-failed', authenticateUser, authorizeBuyer, markPaymentFailed);
+router.post('/:id/refund', authenticateUser, authorizeAdmin, processOrderRefund);
 
 // Single order details, invoice & order actions
 router.get('/:id/invoice', authenticateUser, getOrderInvoice);

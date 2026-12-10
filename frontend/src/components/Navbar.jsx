@@ -1,18 +1,39 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { 
-  ShoppingCart, Menu, X, User, MapPin, Phone, LogOut, Package, 
-  Sun, Moon, TrendingUp, ChevronRight, LogIn, UserPlus, Truck, 
-  Sprout, ShieldCheck, ShoppingBag, Compass 
+import {
+  ShoppingCart,
+  Menu,
+  X,
+  User,
+  MapPin,
+  Phone,
+  LogOut,
+  Package,
+  Sun,
+  Moon,
+  TrendingUp,
+  ChevronRight,
+  LogIn,
+  UserPlus,
+  Truck,
+  Sprout,
+  ShieldCheck,
+  ShoppingBag,
+  Bell,
+  Heart,
+  LifeBuoy
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { fetchNotifications, resolveMediaUrl } from '../api';
+import socket from '../socket';
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const userDropdownRef = useRef(null);
 
   const { userResult, isAuthenticated, role: userRole, logout: authLogout } = useAuth();
@@ -21,7 +42,6 @@ const Navbar = () => {
   const { lang, switchLanguage, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
 
-  // Prevent background scrolling while mobile drawer is open
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
@@ -33,7 +53,6 @@ const Navbar = () => {
     };
   }, [isOpen]);
 
-  // Reliable outside click / touch tap handler using pointerdown
   useEffect(() => {
     const handlePointerOutside = (event) => {
       if (userDropdownRef.current && !userDropdownRef.current.contains(event.target)) {
@@ -46,19 +65,57 @@ const Navbar = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+    const loadUnread = async () => {
+      try {
+        const { data } = await fetchNotifications();
+        if (active && typeof data?.unreadCount === 'number') {
+          setUnreadCount(data.unreadCount);
+        }
+      } catch {
+        // ignore transient fetch errors
+      }
+    };
+    loadUnread();
+
+    const handleNewNotif = () => setUnreadCount((c) => c + 1);
+    const handleReadSync = () => loadUnread();
+    socket.on('notification_created', handleNewNotif);
+    window.addEventListener('fc:notifications-updated', handleReadSync);
+    return () => {
+      active = false;
+      socket.off('notification_created', handleNewNotif);
+      window.removeEventListener('fc:notifications-updated', handleReadSync);
+    };
+  }, [isAuthenticated]);
+
   const closeDrawer = () => setIsOpen(false);
 
   const handleLogout = async () => {
     setUserDropdownOpen(false);
     setIsOpen(false);
+    setUnreadCount(0);
     await authLogout();
     navigate('/');
   };
 
-  const categories = ["Vegetables", "Fruits", "Spices", "Grains", "Dairy", "Seeds", "Crop Care", "Farming Tools"];
+  const categories = [
+    'Vegetables',
+    'Fruits',
+    'Spices',
+    'Grains',
+    'Dairy',
+    'Seeds',
+    'Fertilizers',
+    'Crop Protection',
+    'Tools'
+  ];
   const userName = userResult?.name || '';
   const shortName = userName ? userName.split(' ')[0] : '';
   const userEmail = userResult?.email || '';
+  const avatarUrl = userResult?.profileImage ? resolveMediaUrl(userResult.profileImage) : '';
 
   return (
     <nav className="w-full bg-white dark:bg-gray-900 shadow-sm border-b border-gray-200 dark:border-gray-800 relative z-40 transition-colors duration-150">
@@ -69,8 +126,8 @@ const Navbar = () => {
             <Link to="/about" className="hover:text-gray-200 transition-colors">
               {t('aboutUs')}
             </Link>
-            <Link to="/contact" className="hover:text-gray-200 transition-colors">
-              {t('contactUs')}
+            <Link to="/support" className="hover:text-gray-200 transition-colors">
+              {t('customerSupport')}
             </Link>
             {userRole === 'farmer' ? (
               <Link to="/dashboard" className="text-accent font-bold hover:text-white transition-colors">
@@ -88,17 +145,17 @@ const Navbar = () => {
             </span>
             <div className="bg-[#427053] px-3 py-1 rounded flex items-center shadow-inner">
               <Phone size={12} className="mr-2" />
-              <span>{t('missedCallToOrder')}: <strong>1800-3000-2434</strong></span>
+              <span>
+                {t('missedCallToOrder')}: <strong>1800-3000-2434</strong>
+              </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2. Main Header (Mobile & Desktop) */}
+      {/* 2. Main Header */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 lg:py-4">
         <div className="flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
-
-          {/* Left: Hamburger Menu (Mobile) & Logo */}
           <div className="flex items-center gap-1 sm:gap-3">
             <button
               type="button"
@@ -109,7 +166,6 @@ const Navbar = () => {
               {isOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
 
-            {/* Logo */}
             <Link to="/" onClick={closeDrawer} className="flex items-center shrink-0">
               <span className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-primary dark:text-emerald-500 flex items-center">
                 Farm<span className="text-gray-800 dark:text-gray-100">Connect</span>
@@ -117,9 +173,7 @@ const Navbar = () => {
             </Link>
           </div>
 
-          {/* Right Actions: Theme Toggle, Language, Account Icon, Cart */}
-          <div className="flex items-center space-x-1 sm:space-x-2 md:space-x-4 shrink-0">
-
+          <div className="flex items-center space-x-1 sm:space-x-2 md:space-x-3 shrink-0">
             {/* Dark Mode Toggle */}
             <button
               type="button"
@@ -146,21 +200,43 @@ const Navbar = () => {
               </span>
             </button>
 
-            {/* Account / Profile Icon & Dropdown */}
+            {/* Notifications Bell */}
+            {isAuthenticated && (
+              <Link
+                to="/notifications"
+                onClick={closeDrawer}
+                className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 transition-colors relative"
+                aria-label="Notifications"
+                title={t('notifications')}
+              >
+                <Bell size={20} />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 bg-red-600 text-white text-[9px] font-black h-4 min-w-[16px] px-1 rounded-full flex items-center justify-center">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </Link>
+            )}
+
+            {/* Account Dropdown */}
             <div className="relative" ref={userDropdownRef}>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setUserDropdownOpen(prev => !prev);
+                  setUserDropdownOpen((prev) => !prev);
                 }}
-                className="flex items-center gap-1.5 p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 transition-colors focus:outline-none cursor-pointer border border-transparent hover:border-gray-200 dark:hover:border-gray-700"
+                className="flex items-center gap-1.5 p-1.5 sm:p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 transition-colors focus:outline-none cursor-pointer border border-transparent hover:border-gray-200 dark:hover:border-gray-700"
                 aria-label="Account options"
                 aria-expanded={userDropdownOpen}
-                title={isAuthenticated ? `Signed in as ${userName}` : "Sign in / Register"}
+                title={isAuthenticated ? `Signed in as ${userName}` : 'Sign in / Register'}
               >
-                <div className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-primary dark:text-emerald-400">
-                  <User size={18} />
+                <div className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-primary dark:text-emerald-400 overflow-hidden">
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt={userName} className="w-full h-full object-cover" />
+                  ) : (
+                    <User size={18} />
+                  )}
                 </div>
                 {isAuthenticated && (
                   <span className="hidden lg:inline text-xs font-bold text-gray-700 dark:text-gray-200 max-w-[90px] truncate">
@@ -169,15 +245,13 @@ const Navbar = () => {
                 )}
               </button>
 
-              {/* Account Dropdown Menu */}
               {userDropdownOpen && (
-                <div 
+                <div
                   className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {isAuthenticated ? (
                     <>
-                      {/* User Header */}
                       <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
                         <p className="font-bold text-sm text-gray-900 dark:text-white truncate">{userName || 'User'}</p>
                         <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{userEmail}</p>
@@ -186,16 +260,37 @@ const Navbar = () => {
                         </span>
                       </div>
 
-                      {/* Menu Options */}
                       <div className="p-1.5 space-y-0.5 text-sm">
                         <Link
-                          to="/orders"
+                          to="/profile"
                           onClick={() => setUserDropdownOpen(false)}
                           className="flex items-center px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors font-medium"
                         >
-                          <Package size={16} className="mr-2.5 text-primary dark:text-emerald-400" />
-                          {t('myOrders')}
+                          <User size={16} className="mr-2.5 text-primary dark:text-emerald-400" />
+                          {t('myProfile')}
                         </Link>
+
+                        {(userRole === 'buyer' || userRole === 'customer') && (
+                          <>
+                            <Link
+                              to="/orders"
+                              onClick={() => setUserDropdownOpen(false)}
+                              className="flex items-center px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors font-medium"
+                            >
+                              <Package size={16} className="mr-2.5 text-primary dark:text-emerald-400" />
+                              {t('myOrders')}
+                            </Link>
+
+                            <Link
+                              to="/wishlist"
+                              onClick={() => setUserDropdownOpen(false)}
+                              className="flex items-center px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors font-medium"
+                            >
+                              <Heart size={16} className="mr-2.5 text-rose-500" />
+                              {t('wishlist')}
+                            </Link>
+                          </>
+                        )}
 
                         {userRole === 'farmer' && (
                           <Link
@@ -239,6 +334,15 @@ const Navbar = () => {
                           {t('marketAi')}
                         </Link>
 
+                        <Link
+                          to="/support"
+                          onClick={() => setUserDropdownOpen(false)}
+                          className="flex items-center px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors font-medium"
+                        >
+                          <LifeBuoy size={16} className="mr-2.5 text-amber-500" />
+                          {t('customerSupport')}
+                        </Link>
+
                         <button
                           type="button"
                           onClick={handleLogout}
@@ -251,7 +355,6 @@ const Navbar = () => {
                     </>
                   ) : (
                     <>
-                      {/* Logged Out Role Menu */}
                       <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800">
                         <p className="font-bold text-sm text-gray-900 dark:text-white">{t('welcome')}</p>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('directMarket')}</p>
@@ -298,6 +401,18 @@ const Navbar = () => {
                           <ChevronRight size={14} className="text-gray-400" />
                         </Link>
 
+                        <Link
+                          to="/admin-login"
+                          onClick={() => setUserDropdownOpen(false)}
+                          className="flex items-center justify-between px-3 py-2 text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors font-medium"
+                        >
+                          <span className="flex items-center gap-2">
+                            <ShieldCheck size={15} className="text-red-600 dark:text-red-400" />
+                            {t('adminLogin')}
+                          </span>
+                          <ChevronRight size={14} className="text-gray-400" />
+                        </Link>
+
                         <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
                           <Link
                             to="/login"
@@ -321,26 +436,27 @@ const Navbar = () => {
               )}
             </div>
 
-            {/* Shopping Cart */}
-            <Link
-              to="/cart"
-              onClick={closeDrawer}
-              className="flex items-center p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 transition-colors relative"
-              aria-label="Shopping Cart"
-            >
-              <div className="relative">
-                <ShoppingCart size={22} />
-                {totalItems > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-accent text-white text-[10px] font-black h-4.5 min-w-[18px] px-1 rounded-full flex items-center justify-center shadow-md animate-pulse">
-                    {totalItems}
-                  </span>
-                )}
-              </div>
-              <span className="text-xs font-bold text-gray-700 dark:text-gray-300 ml-1.5 hidden md:block">
-                {t('cart')}
-              </span>
-            </Link>
-
+            {/* Shopping Cart (Customers & Admins) */}
+            {(!isAuthenticated || userRole === 'buyer' || userRole === 'customer' || userRole === 'admin') && (
+              <Link
+                to="/cart"
+                onClick={closeDrawer}
+                className="flex items-center p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 transition-colors relative"
+                aria-label="Shopping Cart"
+              >
+                <div className="relative">
+                  <ShoppingCart size={22} />
+                  {totalItems > 0 && (
+                    <span className="absolute -top-2 -right-2 bg-accent text-white text-[10px] font-black h-4.5 min-w-[18px] px-1 rounded-full flex items-center justify-center shadow-md animate-pulse">
+                      {totalItems}
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs font-bold text-gray-700 dark:text-gray-300 ml-1.5 hidden md:block">
+                  {t('cart')}
+                </span>
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -350,11 +466,14 @@ const Navbar = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ul className="flex items-center space-x-6 text-[13px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wide overflow-x-auto scrollbar-hide">
             <li>
-              <Link to="/products" className="block py-3 border-b-2 border-transparent hover:border-primary hover:text-primary dark:hover:text-emerald-400 transition-colors whitespace-nowrap">
+              <Link
+                to="/products"
+                className="block py-3 border-b-2 border-transparent hover:border-primary hover:text-primary dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+              >
                 {t('allProducts')}
               </Link>
             </li>
-            {categories.map(cat => (
+            {categories.map((cat) => (
               <li key={cat}>
                 <Link
                   to={`/products?category=${encodeURIComponent(cat)}`}
@@ -365,7 +484,10 @@ const Navbar = () => {
               </li>
             ))}
             <li className="ml-auto whitespace-nowrap">
-              <Link to="/market" className="flex items-center gap-1.5 py-3 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 border-b-2 border-transparent hover:border-emerald-600 transition-colors">
+              <Link
+                to="/market"
+                className="flex items-center gap-1.5 py-3 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 border-b-2 border-transparent hover:border-emerald-600 transition-colors"
+              >
                 <TrendingUp size={14} /> {t('marketAi')}
               </Link>
             </li>
@@ -383,16 +505,13 @@ const Navbar = () => {
       {/* 4. Mobile Drawer Navigation */}
       {isOpen && (
         <>
-          {/* Backdrop */}
           <div
             onClick={closeDrawer}
             className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-40 animate-in fade-in duration-200"
             aria-hidden="true"
           />
 
-          {/* Drawer Sheet */}
           <div className="lg:hidden fixed top-0 left-0 bottom-0 w-[85%] max-w-sm bg-white dark:bg-gray-900 z-50 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-left duration-250">
-            {/* Drawer Header */}
             <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-gray-50 dark:bg-gray-800/60">
               <Link to="/" onClick={closeDrawer} className="flex items-center">
                 <span className="text-xl font-black text-primary dark:text-emerald-500">
@@ -409,7 +528,6 @@ const Navbar = () => {
               </button>
             </div>
 
-            {/* User Quick Bar or Login Portals in Drawer */}
             {!isAuthenticated ? (
               <div className="p-3 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 space-y-2">
                 <div className="grid grid-cols-3 gap-1.5 text-center text-xs font-bold">
@@ -472,7 +590,6 @@ const Navbar = () => {
               </div>
             )}
 
-            {/* Language Switcher in Drawer */}
             <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40">
               <button
                 type="button"
@@ -488,13 +605,11 @@ const Navbar = () => {
               </button>
             </div>
 
-            {/* Scrollable Navigation Links */}
             <div className="flex-1 overflow-y-auto py-2">
               <div className="px-4 py-1 text-[11px] font-black uppercase tracking-wider text-gray-400">
                 Marketplace Categories
               </div>
 
-              {/* All Products */}
               <Link
                 to="/products"
                 onClick={closeDrawer}
@@ -504,8 +619,7 @@ const Navbar = () => {
                 <ChevronRight size={16} className="text-gray-400" />
               </Link>
 
-              {/* Category Links with Tamil Localization */}
-              {categories.map(cat => (
+              {categories.map((cat) => (
                 <Link
                   key={cat}
                   to={`/products?category=${encodeURIComponent(cat)}`}
@@ -518,7 +632,7 @@ const Navbar = () => {
               ))}
 
               <div className="px-4 pt-3 pb-1 text-[11px] font-black uppercase tracking-wider text-gray-400">
-                Navigation & Portals
+                Navigation &amp; Portals
               </div>
 
               <Link
@@ -530,13 +644,47 @@ const Navbar = () => {
               </Link>
 
               {isAuthenticated && (
-                <Link
-                  to="/orders"
-                  onClick={closeDrawer}
-                  className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <Package size={16} /> {t('myOrders')}
-                </Link>
+                <>
+                  <Link
+                    to="/profile"
+                    onClick={closeDrawer}
+                    className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    <User size={16} /> {t('myProfile')}
+                  </Link>
+                  {(userRole === 'buyer' || userRole === 'customer') && (
+                    <>
+                      <Link
+                        to="/orders"
+                        onClick={closeDrawer}
+                        className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      >
+                        <Package size={16} /> {t('myOrders')}
+                      </Link>
+                      <Link
+                        to="/wishlist"
+                        onClick={closeDrawer}
+                        className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-rose-600 dark:text-rose-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      >
+                        <Heart size={16} /> {t('wishlist')}
+                      </Link>
+                    </>
+                  )}
+                  <Link
+                    to="/notifications"
+                    onClick={closeDrawer}
+                    className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    <Bell size={16} /> {t('notifications')} {unreadCount > 0 ? `(${unreadCount})` : ''}
+                  </Link>
+                  <Link
+                    to="/support"
+                    onClick={closeDrawer}
+                    className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    <LifeBuoy size={16} /> {t('customerSupport')}
+                  </Link>
+                </>
               )}
 
               {userRole === 'farmer' && (
@@ -570,7 +718,6 @@ const Navbar = () => {
               )}
             </div>
 
-            {/* Bottom Contact Footer */}
             <div className="p-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/60 text-xs text-gray-500 dark:text-gray-400">
               <p className="flex items-center gap-1.5 font-bold text-gray-700 dark:text-gray-300">
                 <Phone size={13} className="text-primary" /> Toll Free: 1800-3000-2434
