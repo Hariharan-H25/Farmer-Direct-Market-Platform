@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Navigation, CheckCircle2, AlertCircle, Loader2, Search } from 'lucide-react';
+import { MapPin, Navigation, CheckCircle2, AlertCircle, Loader2, Search, LocateFixed } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import {
   loadGoogleMaps,
@@ -221,14 +221,16 @@ const AddressMapPicker = ({
       const map = L.map(containerEl, {
         center: [initCfg.lat, initCfg.lng],
         zoom: initCfg.hasInitial ? 14 : 11,
+        zoomControl: true,
         scrollWheelZoom: false,
-        attributionControl: false
+        attributionControl: true
       });
 
-      tileLayerRef.current = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      tileLayerRef.current = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        subdomains: 'abc'
+        attribution: '&copy; OpenStreetMap contributors'
       }).addTo(map);
+      L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
       const marker = L.marker([initCfg.lat, initCfg.lng], {
         icon: createCustomerPinIcon(),
@@ -453,8 +455,17 @@ const AddressMapPicker = ({
 
       <div className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-inner">
         <div ref={mapContainerRef} className={`h-56 sm:h-64 w-full z-10 ${theme === 'dark' ? 'fc-map-dark' : ''}`} />
-        <div className="absolute bottom-2 left-2 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-600 dark:text-gray-300">
-          {mapEngine === 'google' ? 'Google Maps Interactive' : 'Interactive Map'}
+        <button
+          type="button"
+          onClick={() => updateMapPosition(currentCoords.lat, currentCoords.lng, 15)}
+          title="Recenter Pin"
+          className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 bg-white/95 dark:bg-gray-900/95 hover:bg-white dark:hover:bg-gray-800 backdrop-blur px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-700 dark:text-gray-200 shadow-sm cursor-pointer"
+        >
+          <LocateFixed size={12} className="text-primary dark:text-emerald-400" />
+          <span>Recenter</span>
+        </button>
+        <div className="absolute top-2.5 left-12 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-600 dark:text-gray-300 pointer-events-none">
+          {mapEngine === 'google' ? 'Google Maps Interactive' : 'OpenStreetMap Interactive'}
         </div>
       </div>
 

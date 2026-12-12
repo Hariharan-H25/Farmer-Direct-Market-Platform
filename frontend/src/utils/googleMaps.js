@@ -101,12 +101,20 @@ export const searchLocationSuggestions = async (query) => {
 };
 
 export const reverseGeocodeOsm = async (lat, lng) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`,
+      { signal: controller.signal, headers: { Accept: 'application/json' } }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return null;
     const data = await res.json();
     if (data && data.address) {
       const addr = data.address;
       return {
+        displayName: data.display_name || '',
         streetArea: addr.suburb || addr.neighbourhood || addr.road || addr.village || '',
         city: addr.city || addr.town || addr.village || addr.county || '',
         district: addr.state_district || addr.county || '',
@@ -115,9 +123,59 @@ export const reverseGeocodeOsm = async (lat, lng) => {
       };
     }
   } catch {
+    clearTimeout(timer);
     return null;
   }
   return null;
+};
+
+/**
+ * Queries real road-network driving geometry, distance (km), and ETA (minutes) via OSRM.
+ * Never fabricates straight-line distances or mock travel times.
+ */
+export const fetchRoadRoute = async ({ startLat, startLng, endLat, endLng, signal } = {}) => {
+  const nums = [startLat, startLng, endLat, endLng];
+  if (nums.some((v) => typeof v !== 'number' || !Number.isFinite(v))) {
+    return { ok: false, reason: 'Missing coordinates' };
+  }
+
+  const servers = [
+    `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson&steps=false`,
+    `https://routing.openstreetmap.de/routed-car/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson&steps=false`
+  ];
+
+  for (const url of servers) {
+    if (signal?.aborted) return { ok: false, reason: 'Aborted' };
+    const localController = new AbortController();
+    const timer = setTimeout(() => localController.abort(), 6000);
+    const onExternalAbort = () => localController.abort();
+    if (signal) signal.addEventListener('abort', onExternalAbort, { once: true });
+
+    try {
+      const res = await fetch(url, { signal: localController.signal });
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      const route = data?.routes?.[0];
+      const rawCoords = route?.geometry?.coordinates;
+      if (data?.code === 'Ok' && Array.isArray(rawCoords) && rawCoords.length >= 2) {
+        return {
+          ok: true,
+          coordinates: rawCoords.map((c) => [c[1], c[0]]),
+          distanceKm: Math.round((route.distance / 1000) * 10) / 10,
+          durationMins: Math.max(1, Math.round(route.duration / 60)),
+          provider: 'OSRM Road Network'
+        };
+      }
+    } catch {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  return { ok: false, reason: 'Road route temporarily unavailable' };
 };
 
 export const parseGoogleAddressComponents = (components = []) => {

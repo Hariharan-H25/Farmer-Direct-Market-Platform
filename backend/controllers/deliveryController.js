@@ -5,17 +5,41 @@ import logger from '../utils/logger.js';
 import { saveUploadedImage } from '../middleware/upload.js';
 import { createNotification } from '../services/notificationService.js';
 
-const calculateDistanceKm = (lat1, lon1, lat2, lon2) => {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return null;
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+const fetchOsrmRoadSummary = async (startLat, startLng, endLat, endLng) => {
+  if (
+    process.env.NODE_ENV === 'test' ||
+    [startLat, startLng, endLat, endLng].some((v) => typeof v !== 'number' || !Number.isFinite(v))
+  ) {
+    return null;
+  }
+
+  const endpoints = [
+    `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=false`,
+    `https://routing.openstreetmap.de/routed-car/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=false`
+  ];
+
+  for (const url of endpoints) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data?.code === 'Ok' && Array.isArray(data.routes) && data.routes.length > 0) {
+        const route = data.routes[0];
+        if (typeof route.distance === 'number' && typeof route.duration === 'number') {
+          return {
+            distanceKm: Math.round((route.distance / 1000) * 10) / 10,
+            durationMins: Math.max(1, Math.round(route.duration / 60))
+          };
+        }
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return null;
 };
 
 const DELIVERY_TRANSITIONS = {
@@ -418,31 +442,39 @@ export const updateLiveLocation = async (req, res) => {
 
     let destLat = null;
     let destLng = null;
-    if (order.deliveryStatus === 'Pickup Pending' && order.pickupLocation?.lat && order.pickupLocation?.lng) {
+    if (
+      order.deliveryStatus === 'Pickup Pending' &&
+      typeof order.pickupLocation?.lat === 'number' &&
+      typeof order.pickupLocation?.lng === 'number'
+    ) {
       destLat = order.pickupLocation.lat;
       destLng = order.pickupLocation.lng;
-    } else if (order.shippingAddress?.location?.lat && order.shippingAddress?.location?.lng) {
+    } else if (
+      typeof order.shippingAddress?.location?.lat === 'number' &&
+      typeof order.shippingAddress?.location?.lng === 'number'
+    ) {
       destLat = order.shippingAddress.location.lat;
       destLng = order.shippingAddress.location.lng;
     }
 
-    let estimatedArrivalMinutes = order.estimatedArrivalMinutes;
-    if (destLat && destLng) {
-      const directDistanceKm = calculateDistanceKm(lat, lng, destLat, destLng);
-      if (directDistanceKm !== null) {
-        const roadDistanceKm = directDistanceKm * 1.25;
-        estimatedArrivalMinutes = Math.max(1, Math.round((roadDistanceKm / 28) * 60));
-      }
-    }
+    const osrmRoute =
+      destLat !== null && destLng !== null
+        ? await fetchOsrmRoadSummary(lat, lng, destLat, destLng)
+        : null;
+    const estimatedArrivalMinutes = osrmRoute ? osrmRoute.durationMins : null;
+
+    const safeSpeed = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 && speed <= 200 ? speed : 0;
+    const safeHeading =
+      typeof heading === 'number' && Number.isFinite(heading) && heading >= 0 && heading <= 360 ? heading : 0;
 
     order.liveLocation = {
       lat,
       lng,
-      speed: typeof speed === 'number' ? speed : 0,
-      heading: typeof heading === 'number' ? heading : 0,
+      speed: safeSpeed,
+      heading: safeHeading,
       updatedAt: new Date()
     };
-    order.estimatedArrivalMinutes = estimatedArrivalMinutes;
+    order.estimatedArrivalMinutes = estimatedArrivalMinutes ?? undefined;
 
     await order.save();
 
@@ -450,8 +482,10 @@ export const updateLiveLocation = async (req, res) => {
       orderId: order._id,
       deliveryStatus: order.deliveryStatus,
       liveLocation: order.liveLocation,
-      estimatedArrivalMinutes: order.estimatedArrivalMinutes,
-      updatedAt: new Date().toISOString()
+      estimatedArrivalMinutes: order.estimatedArrivalMinutes ?? null,
+      routeDistanceKm: osrmRoute?.distanceKm ?? null,
+      etaSource: osrmRoute ? 'osrm' : 'unavailable',
+      updatedAt: order.liveLocation.updatedAt.toISOString()
     };
 
     if (req.io) {

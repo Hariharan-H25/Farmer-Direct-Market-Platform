@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Package, Clock, CheckCircle2, Truck, ShoppingBag, FileText, ArrowRight,
   X, Phone, XCircle, RotateCcw, Star, Camera, Loader2, CreditCard, Printer
@@ -25,6 +25,9 @@ const Orders = () => {
   const { t } = useLanguage();
   const { userResult, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const autoTrackId = searchParams.get('track');
+  const autoOpenedTrackRef = useRef(null);
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -127,7 +130,7 @@ const Orders = () => {
     return () => clearInterval(interval);
   }, [trackingOrder?.orderId, trackingOrder?.deliveryStatus]);
 
-  const handleTrackOrder = async (orderId) => {
+  const handleTrackOrder = useCallback(async (orderId) => {
     setLoadingTracking(true);
     try {
       const { data } = await fetchOrderTracking(orderId);
@@ -151,7 +154,16 @@ const Orders = () => {
     } finally {
       setLoadingTracking(false);
     }
-  };
+  }, [orders]);
+
+  useEffect(() => {
+    if (!autoTrackId || !isAuthenticated || autoOpenedTrackRef.current === autoTrackId) return;
+    autoOpenedTrackRef.current = autoTrackId;
+    const t = setTimeout(() => {
+      handleTrackOrder(autoTrackId);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [autoTrackId, isAuthenticated, handleTrackOrder]);
 
   const handleViewInvoice = async (orderId) => {
     try {
@@ -743,9 +755,12 @@ const Orders = () => {
             <DeliveryMap
               pickupLocation={trackingOrder.pickupLocation}
               deliveryLocation={trackingOrder.shippingAddress?.location}
+              deliveryAddress={trackingOrder.shippingAddress}
               liveLocation={trackingOrder.liveLocation}
+              deliveryPerson={trackingOrder.deliveryPerson}
               deliveryStatus={trackingOrder.deliveryStatus}
               estimatedArrivalMinutes={trackingOrder.estimatedArrivalMinutes}
+              onRefresh={() => handleTrackOrder(trackingOrder.orderId)}
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

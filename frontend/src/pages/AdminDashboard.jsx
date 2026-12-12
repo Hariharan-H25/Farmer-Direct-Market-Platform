@@ -1331,7 +1331,9 @@ const AdminDashboard = () => {
             <DeliveryMap
               pickupLocation={viewingOrderTracking.pickupLocation}
               deliveryLocation={viewingOrderTracking.shippingAddress?.location}
+              deliveryAddress={viewingOrderTracking.shippingAddress}
               liveLocation={viewingOrderTracking.liveLocation}
+              deliveryPerson={viewingOrderTracking.deliveryPerson}
               deliveryStatus={viewingOrderTracking.deliveryStatus}
               estimatedArrivalMinutes={viewingOrderTracking.estimatedArrivalMinutes}
             />

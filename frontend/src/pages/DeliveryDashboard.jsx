@@ -44,6 +44,9 @@ const DeliveryDashboard = () => {
   const [broadcastingOrderId, setBroadcastingOrderId] = useState(null);
   const [broadcastCoords, setBroadcastCoords] = useState(null);
   const watchIdRef = useRef(null);
+  const gpsHeartbeatRef = useRef(null);
+  const hasReceivedFixRef = useRef(false);
+  const lastLocationPostRef = useRef(0);
   const proofUrlRef = useRef(null);
 
   const loadOrders = useCallback(async (showSpinner = false) => {
@@ -93,6 +96,9 @@ const DeliveryDashboard = () => {
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
+      if (gpsHeartbeatRef.current) {
+        clearInterval(gpsHeartbeatRef.current);
+      }
       if (proofUrlRef.current) {
         URL.revokeObjectURL(proofUrlRef.current);
       }
@@ -104,8 +110,59 @@ const DeliveryDashboard = () => {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    if (gpsHeartbeatRef.current) {
+      clearInterval(gpsHeartbeatRef.current);
+      gpsHeartbeatRef.current = null;
+    }
+    hasReceivedFixRef.current = false;
     setBroadcastingOrderId(null);
     setBroadcastCoords(null);
+  };
+
+  const publishGpsPosition = async (orderId, position) => {
+    const { latitude, longitude, speed, heading } = position.coords;
+    const speedKmh = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? Math.round(speed * 3.6) : 0;
+    const safeHeading = typeof heading === 'number' && Number.isFinite(heading) && heading >= 0 ? Math.round(heading) : 0;
+    const updatedAt = new Date().toISOString();
+
+    hasReceivedFixRef.current = true;
+    setBroadcastCoords({
+      lat: latitude,
+      lng: longitude,
+      speed: speedKmh,
+      heading: safeHeading,
+      updatedAt
+    });
+    setGpsError('');
+
+    const now = Date.now();
+    if (now - lastLocationPostRef.current < 4000) return;
+    lastLocationPostRef.current = now;
+
+    try {
+      const { data } = await updateDeliveryLiveLocation(orderId, {
+        lat: latitude,
+        lng: longitude,
+        speed: speedKmh,
+        heading: safeHeading
+      });
+      if (data) {
+        setSelectedOrderForMap((prev) =>
+          prev && prev._id === orderId
+            ? {
+                ...prev,
+                liveLocation: data.liveLocation || prev.liveLocation,
+                estimatedArrivalMinutes: data.estimatedArrivalMinutes ?? prev.estimatedArrivalMinutes
+              }
+            : prev
+        );
+      }
+    } catch (locErr) {
+      if (locErr.response?.status === 400 || locErr.response?.status === 403) {
+        setGpsError(locErr.response?.data?.message || 'GPS tracking stopped for this order.');
+        stopBroadcast();
+      }
+    }
   };
 
   const toggleGpsBroadcast = (order) => {
@@ -131,34 +188,41 @@ const DeliveryDashboard = () => {
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
+    if (gpsHeartbeatRef.current) {
+      clearInterval(gpsHeartbeatRef.current);
+    }
 
+    lastLocationPostRef.current = 0;
+    hasReceivedFixRef.current = false;
     setBroadcastingOrderId(orderId);
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      async (position) => {
-        const { latitude, longitude, speed, heading } = position.coords;
-        setBroadcastCoords({ lat: latitude, lng: longitude });
-        setGpsError('');
-        try {
-          await updateDeliveryLiveLocation(orderId, {
-            lat: latitude,
-            lng: longitude,
-            speed: speed ? Math.round(speed * 3.6) : 0,
-            heading: heading || 0
-          });
-        } catch (locErr) {
-          if (locErr.response?.status === 400) stopBroadcast();
-        }
-      },
-      (err) => {
-        setGpsError(
-          err.code === 1
-            ? 'Location permission denied. Allow location access in browser settings to stream live GPS.'
-            : 'GPS position currently unavailable. Check device location services.'
-        );
+    const geoOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 };
+    const handleGeoErr = (err) => {
+      if (err.code === 1) {
+        setGpsError('Location permission denied. Allow location access in browser settings to stream live GPS.');
         stopBroadcast();
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+        return;
+      }
+      if (hasReceivedFixRef.current) {
+        setGpsError('GPS signal temporarily weak — keeping last fix and retrying automatically...');
+        return;
+      }
+      setGpsError('GPS position currently unavailable. Check device location services.');
+      stopBroadcast();
+    };
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => publishGpsPosition(orderId, position),
+      handleGeoErr,
+      geoOptions
     );
+    // Heartbeat polls real device GPS if watchPosition stays idle on stationary/emulated devices
+    gpsHeartbeatRef.current = setInterval(() => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => publishGpsPosition(orderId, position),
+        () => {},
+        geoOptions
+      );
+    }, 6000);
   };
 
   const handleAccept = async (orderId) => {
@@ -596,13 +660,16 @@ const DeliveryDashboard = () => {
                 <DeliveryMap
                   pickupLocation={selectedOrderForMap.pickupLocation}
                   deliveryLocation={selectedOrderForMap.shippingAddress?.location}
+                  deliveryAddress={selectedOrderForMap.shippingAddress}
                   liveLocation={
                     broadcastingOrderId === selectedOrderForMap._id && broadcastCoords
                       ? broadcastCoords
                       : selectedOrderForMap.liveLocation
                   }
+                  deliveryPerson={userResult}
                   deliveryStatus={selectedOrderForMap.deliveryStatus}
                   estimatedArrivalMinutes={selectedOrderForMap.estimatedArrivalMinutes}
+                  onRefresh={() => loadOrders(false)}
                 />
               </div>
             ) : (

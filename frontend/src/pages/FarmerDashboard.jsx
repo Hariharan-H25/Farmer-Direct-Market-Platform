@@ -991,9 +991,12 @@ const FarmerDashboard = () => {
             <DeliveryMap
               pickupLocation={trackingOrder.pickupLocation}
               deliveryLocation={trackingOrder.shippingAddress?.location}
+              deliveryAddress={trackingOrder.shippingAddress}
               liveLocation={trackingOrder.liveLocation}
+              deliveryPerson={trackingOrder.deliveryPerson}
               deliveryStatus={trackingOrder.deliveryStatus}
               estimatedArrivalMinutes={trackingOrder.estimatedArrivalMinutes}
+              onRefresh={() => handleTrackOrder(trackingOrder.orderId)}
             />
           </div>
         </div>

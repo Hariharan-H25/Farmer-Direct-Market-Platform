@@ -97,3 +97,31 @@
 .fc-map-dark.leaflet-container {
   background: #0f172a;
 }
+.fc-map-dark .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.8) !important;
+  color: #cbd5e1 !important;
+}
+.fc-map-dark .leaflet-control-attribution a {
+  color: #34d399 !important;
+}
+.fc-map-dark .leaflet-bar a {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+.fc-map-dark .leaflet-bar a:hover {
+  background-color: #334155;
+}
+.fc-map-dark .leaflet-control-scale-line {
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  border-color: #64748b;
+}
+
+@keyframes fc-gps-ping {
+  0% { transform: scale(0.95); opacity: 0.75; }
+  75%, 100% { transform: scale(1.65); opacity: 0; }
+}
+.fc-gps-pulse {
+  animation: fc-gps-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
