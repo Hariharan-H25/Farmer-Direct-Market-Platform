@@ -94,6 +94,11 @@
 .fc-map-dark .leaflet-tile-pane {
   filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%);
 }
+
+/* Preserve natural true colors for Satellite imagery tiles in dark mode */
+.fc-map-dark.fc-map-satellite .leaflet-tile-pane {
+  filter: none;
+}
 .fc-map-dark.leaflet-container {
   background: #0f172a;
 }

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, Truck, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, Truck, Loader2, AlertCircle, ShieldCheck, Eye, EyeOff, UserPlus } from 'lucide-react';
 import { signIn } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 
 const DeliveryLogin = () => {
   const [formData, setFormData] = useState({ email: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -105,14 +106,22 @@ const DeliveryLogin = () => {
               <input
                 id="delivery-login-password"
                 name="password"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 placeholder="••••••••"
-                className="w-full bg-gray-50 dark:bg-gray-800/60 border border-gray-300 dark:border-gray-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 transition-colors"
+                className="w-full bg-gray-50 dark:bg-gray-800/60 border border-gray-300 dark:border-gray-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 transition-colors"
                 required
                 value={formData.password}
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </div>
           </div>
 
@@ -129,20 +138,32 @@ const DeliveryLogin = () => {
           </button>
         </form>
 
-        <div className="text-center">
-          <Link to="/forgot-password" className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <Link to="/forgot-password" className="font-bold text-sky-600 dark:text-sky-400 hover:underline">
             {t('forgotPassword')}
+          </Link>
+          <Link
+            to="/delivery-register"
+            className="inline-flex items-center gap-1.5 font-extrabold text-sky-700 dark:text-sky-300 hover:underline"
+          >
+            <UserPlus size={14} /> Delivery Boy Signup
           </Link>
         </div>
 
         {/* Onboarding Notice */}
-        <div className="p-3.5 bg-sky-50/70 dark:bg-sky-950/30 rounded-2xl border border-sky-100 dark:border-sky-900/40 text-[11px] text-sky-900 dark:text-sky-300 space-y-1">
+        <div className="p-3.5 bg-sky-50/70 dark:bg-sky-950/30 rounded-2xl border border-sky-100 dark:border-sky-900/40 text-[11px] text-sky-900 dark:text-sky-300 space-y-2">
           <p className="font-bold flex items-center gap-1.5">
             <ShieldCheck size={14} className="text-sky-600" /> Authorized Onboarding Required
           </p>
           <p className="text-gray-500 dark:text-gray-400 leading-relaxed">
-            {t('deliveryOnboardingNotice')} For onboarding inquiries, call toll-free support at <strong className="text-gray-700 dark:text-gray-200">1800-3000-2434</strong>.
+            New delivery partners can apply online with Gmail OTP verification. Applications require Admin approval before dashboard access.
           </p>
+          <Link
+            to="/delivery-register"
+            className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-white dark:bg-gray-900 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-extrabold text-xs hover:bg-sky-50 dark:hover:bg-sky-950/50 transition-colors"
+          >
+            Apply as a Delivery Partner &rarr;
+          </Link>
         </div>
 
         {/* Switch Portals */}

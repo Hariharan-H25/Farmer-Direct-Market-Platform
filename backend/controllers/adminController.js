@@ -224,7 +224,85 @@ export const getDeliveryPersonnel = async (req, res) => {
       })
     );
 
+    const priorityWeight = (status) => (status === 'Pending' ? 0 : status === 'Active' ? 1 : 2);
+    agentsWithStats.sort((a, b) => priorityWeight(a.accountStatus) - priorityWeight(b.accountStatus));
+
     res.status(200).json(agentsWithStats);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const reviewDeliveryApplication = async (req, res) => {
+  const { id } = req.params;
+  const { action, reason } = req.body;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(404).json({ message: 'Invalid delivery partner ID.' });
+  }
+
+  const cleanAction = String(action || '').trim().toLowerCase();
+  if (!['approve', 'reject'].includes(cleanAction)) {
+    return res.status(400).json({ message: 'Review action must be "approve" or "reject".' });
+  }
+
+  try {
+    const agent = await User.findById(id);
+    if (!agent) return res.status(404).json({ message: 'Delivery applicant not found.' });
+    if (agent.role !== 'delivery') {
+      return res.status(400).json({ message: 'Selected account is not a delivery partner.' });
+    }
+
+    const currentDetails =
+      typeof agent.deliveryDetails?.toObject === 'function'
+        ? agent.deliveryDetails.toObject()
+        : { ...(agent.deliveryDetails || {}) };
+
+    if (cleanAction === 'approve') {
+      if (!agent.isVerified) {
+        return res.status(400).json({ message: 'Delivery applicant has not verified their email address yet.' });
+      }
+      agent.accountStatus = 'Active';
+      agent.isAuthorized = true;
+      agent.deliveryDetails = {
+        ...currentDetails,
+        rejectionReason: ''
+      };
+    } else {
+      agent.accountStatus = 'Suspended';
+      agent.isAuthorized = false;
+      agent.tokenVersion = (agent.tokenVersion || 0) + 1;
+      agent.deliveryDetails = {
+        ...currentDetails,
+        rejectionReason: reason ? String(reason).trim().slice(0, 300) : 'Application declined by administrator.'
+      };
+    }
+
+    await agent.save();
+
+    await logAdminAction(
+      req,
+      cleanAction === 'approve' ? 'APPROVE_DELIVERY_PARTNER' : 'REJECT_DELIVERY_PARTNER',
+      'Delivery',
+      id,
+      {
+        name: agent.name,
+        email: agent.email,
+        accountStatus: agent.accountStatus,
+        reason: agent.deliveryDetails?.rejectionReason || ''
+      }
+    );
+
+    const sanitized = agent.toObject();
+    delete sanitized.password;
+    delete sanitized.tokenVersion;
+    res.status(200).json({
+      message:
+        cleanAction === 'approve'
+          ? `${agent.name} has been approved and activated as a delivery partner.`
+          : `${agent.name}'s delivery partner application has been declined.`,
+      user: sanitized
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -300,8 +378,8 @@ export const assignDeliveryOrder = async (req, res) => {
     const deliveryAgent = await User.findOne({
       _id: deliveryPersonId,
       role: 'delivery',
-      accountStatus: { $ne: 'Suspended' },
-      isAuthorized: { $ne: false }
+      accountStatus: 'Active',
+      isAuthorized: true
     });
     if (!deliveryAgent) return res.status(404).json({ message: 'Active delivery partner not found.' });
 

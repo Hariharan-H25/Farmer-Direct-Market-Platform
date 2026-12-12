@@ -6,6 +6,7 @@ import {
   toggleUserStatus,
   fetchDeliveryPersonnel,
   createDeliveryPersonnel,
+  reviewDeliveryApplication,
   assignDeliveryToOrder,
   updateOrderStatusByAdmin,
   processOrderRefund,
@@ -62,6 +63,7 @@ const AdminDashboard = () => {
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
   const [userPage, setUserPage] = useState(1);
+  const [deliveryStatusFilter, setDeliveryStatusFilter] = useState('all');
 
   const [productSearch, setProductSearch] = useState('');
   const [productCatFilter, setProductCatFilter] = useState('all');
@@ -327,6 +329,22 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleReviewDelivery = async (agent, action) => {
+    let reason = '';
+    if (action === 'reject') {
+      const promptReason = window.prompt(`Reason for declining ${agent.name}'s delivery partner application:`, 'Incomplete details');
+      if (promptReason === null) return;
+      reason = promptReason;
+    }
+    try {
+      const { data } = await reviewDeliveryApplication(agent._id, { action, reason });
+      notify('success', data?.message || `Delivery partner ${action === 'approve' ? 'approved' : 'declined'}.`);
+      loadData();
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to update delivery partner application.');
+    }
+  };
+
   const handleAssignOrUpdateOrder = async (e) => {
     e.preventDefault();
     if (!selectedOrderForAssign) return;
@@ -471,6 +489,10 @@ const AdminDashboard = () => {
   const orderTotalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
 
   const activeDeliveriesList = orders.filter((o) => ['Pickup Pending', 'Picked Up', 'Out for Delivery'].includes(o.deliveryStatus));
+  const pendingDeliveryAgents = deliveryAgents.filter((a) => a.accountStatus === 'Pending');
+  const filteredDeliveryAgents = deliveryAgents.filter(
+    (a) => deliveryStatusFilter === 'all' || (a.accountStatus || 'Active') === deliveryStatusFilter
+  );
   const filteredTickets = tickets.filter((tk) => ticketStatusFilter === 'all' || tk.status === ticketStatusFilter);
 
   return (
@@ -532,7 +554,7 @@ const AdminDashboard = () => {
             { id: 'reports', label: 'Analytics', icon: BarChart3 },
             { id: 'users', label: `Users (${users.length})`, icon: Users },
             { id: 'farmers', label: `Farmers (${farmers.length})`, icon: Sprout },
-            { id: 'delivery', label: `Delivery (${deliveryAgents.length})`, icon: Truck },
+            { id: 'delivery', label: `Delivery (${deliveryAgents.length})${pendingDeliveryAgents.length > 0 ? ` • ${pendingDeliveryAgents.length} Pending` : ''}`, icon: Truck },
             { id: 'products', label: `Products (${products.length})`, icon: Package },
             { id: 'categories', label: `Categories (${categories.length})`, icon: Tags },
             { id: 'orders', label: `Orders (${orders.length})`, icon: FileText },
@@ -689,7 +711,13 @@ const AdminDashboard = () => {
                             {u.isVerified ? <span className="text-emerald-600 font-bold flex items-center gap-1"><CheckCircle size={12} /> Yes</span> : <span className="text-amber-600 font-bold flex items-center gap-1"><Clock size={12} /> No</span>}
                           </td>
                           <td className="p-3">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${u.accountStatus === 'Suspended' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              u.accountStatus === 'Suspended'
+                                ? 'bg-red-100 text-red-700'
+                                : u.accountStatus === 'Pending'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-green-100 text-green-700'
+                            }`}>
                               {u.accountStatus || 'Active'}
                             </span>
                           </td>
@@ -760,44 +788,131 @@ const AdminDashboard = () => {
             {/* DELIVERY FLEET */}
             {activeTab === 'delivery' && (
               <div className="bg-white dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-800 p-6 space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-bold text-base text-gray-900 dark:text-white">Delivery Personnel</h3>
-                    <p className="text-xs text-gray-400">Create, edit, or suspend delivery drivers.</p>
+                    <p className="text-xs text-gray-400">Review self-registered applications, create, edit, or suspend delivery drivers.</p>
                   </div>
-                  <button onClick={() => setShowAddDeliveryModal(true)} className="bg-primary text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                    <PlusCircle size={14} /> Add Delivery Boy
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex p-1 bg-gray-100 dark:bg-gray-800 rounded-xl text-[11px] font-bold">
+                      {[
+                        { id: 'all', label: `All (${deliveryAgents.length})` },
+                        { id: 'Pending', label: `Pending (${pendingDeliveryAgents.length})` },
+                        { id: 'Active', label: `Active (${deliveryAgents.filter((a) => (a.accountStatus || 'Active') === 'Active').length})` },
+                        { id: 'Suspended', label: `Declined/Suspended (${deliveryAgents.filter((a) => a.accountStatus === 'Suspended').length})` }
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setDeliveryStatusFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                            deliveryStatusFilter === tab.id
+                              ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs'
+                              : 'text-gray-500 dark:text-gray-400'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button onClick={() => setShowAddDeliveryModal(true)} className="bg-primary text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                      <PlusCircle size={14} /> Add Delivery Boy
+                    </button>
+                  </div>
                 </div>
 
+                {pendingDeliveryAgents.length > 0 && deliveryStatusFilter !== 'Pending' && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <Clock size={15} /> {pendingDeliveryAgents.length} Delivery Partner application(s) waiting for Admin review
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryStatusFilter('Pending')}
+                      className="px-3 py-1 rounded-lg bg-amber-600 text-white font-bold cursor-pointer hover:bg-amber-700"
+                    >
+                      Review Pending Applications
+                    </button>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {deliveryAgents.map((agent) => (
-                    <div key={agent._id} className="p-4 rounded-2xl border border-gray-200 dark:border-gray-800 space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h4 className="font-bold text-sm text-gray-900 dark:text-white">{agent.name}</h4>
-                          <span className="text-gray-400">{agent.phone}</span>
+                  {filteredDeliveryAgents.map((agent) => {
+                    const isPending = agent.accountStatus === 'Pending';
+                    return (
+                      <div
+                        key={agent._id}
+                        className={`p-4 rounded-2xl border space-y-3 text-xs ${
+                          isPending
+                            ? 'border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/10'
+                            : 'border-gray-200 dark:border-gray-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h4 className="font-bold text-sm text-gray-900 dark:text-white">{agent.name}</h4>
+                            <span className="text-gray-400">{agent.phone}</span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                              agent.accountStatus === 'Suspended'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                : isPending
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                  : 'bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300'
+                            }`}
+                          >
+                            {isPending ? 'Pending Approval' : agent.accountStatus || 'Active'}
+                          </span>
                         </div>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${agent.accountStatus === 'Suspended' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-800'}`}>
-                          {agent.accountStatus || 'Active'}
-                        </span>
+                        <p><strong>Email:</strong> {agent.email} {agent.isVerified ? '✓ OTP' : '(Unverified)'}</p>
+                        {agent.address && <p><strong>Address:</strong> {agent.address}</p>}
+                        <p><strong>Vehicle:</strong> {agent.deliveryDetails?.vehicleType || 'Two-Wheeler'} {agent.deliveryDetails?.vehicleNumber ? `(${agent.deliveryDetails.vehicleNumber})` : ''}</p>
+                        <p><strong>Zone:</strong> {agent.deliveryDetails?.serviceZone || agent.location?.district || 'Regional'}</p>
+                        {agent.deliveryDetails?.rejectionReason && agent.accountStatus === 'Suspended' && (
+                          <p className="text-red-600 dark:text-red-400"><strong>Note:</strong> {agent.deliveryDetails.rejectionReason}</p>
+                        )}
+                        <div className="flex justify-between pt-2 border-t border-gray-100 dark:border-gray-800">
+                          <span>Active: <strong>{agent.activeDeliveries || 0}</strong></span>
+                          <span>Completed: <strong>{agent.completedDeliveries || 0}</strong></span>
+                        </div>
+                        {isPending ? (
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => handleReviewDelivery(agent, 'approve')}
+                              className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => handleReviewDelivery(agent, 'reject')}
+                              className="flex-1 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                            <button onClick={() => handleDeleteUser(agent._id, agent.name)} className="p-1.5 text-red-500 cursor-pointer" aria-label={`Delete ${agent.name}`}>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex gap-2">
+                            <button onClick={() => openEditUser(agent)} className="flex-1 py-1.5 rounded-lg border font-bold cursor-pointer">Edit</button>
+                            <button onClick={() => handleToggleStatus(agent._id, agent.accountStatus)} className="flex-1 py-1.5 rounded-lg border font-bold cursor-pointer">
+                              {agent.accountStatus === 'Suspended' ? 'Activate' : 'Suspend'}
+                            </button>
+                            <button onClick={() => handleDeleteUser(agent._id, agent.name)} className="p-1.5 text-red-500 cursor-pointer" aria-label={`Delete ${agent.name}`}>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <p><strong>Email:</strong> {agent.email}</p>
-                      <p><strong>Vehicle:</strong> {agent.deliveryDetails?.vehicleType || 'Two-Wheeler'} {agent.deliveryDetails?.vehicleNumber ? `(${agent.deliveryDetails.vehicleNumber})` : ''}</p>
-                      <p><strong>Zone:</strong> {agent.deliveryDetails?.serviceZone || agent.location?.district || 'Regional'}</p>
-                      <div className="flex justify-between pt-2 border-t border-gray-100 dark:border-gray-800">
-                        <span>Active: <strong>{agent.activeDeliveries || 0}</strong></span>
-                        <span>Completed: <strong>{agent.completedDeliveries || 0}</strong></span>
-                      </div>
-                      <div className="flex gap-2">
-                        <button onClick={() => openEditUser(agent)} className="flex-1 py-1.5 rounded-lg border font-bold cursor-pointer">Edit</button>
-                        <button onClick={() => handleToggleStatus(agent._id, agent.accountStatus)} className="flex-1 py-1.5 rounded-lg border font-bold cursor-pointer">
-                          {agent.accountStatus === 'Suspended' ? 'Activate' : 'Suspend'}
-                        </button>
-                        <button onClick={() => handleDeleteUser(agent._id, agent.name)} className="p-1.5 text-red-500 cursor-pointer"><Trash2 size={14} /></button>
-                      </div>
+                    );
+                  })}
+                  {filteredDeliveryAgents.length === 0 && (
+                    <div className="col-span-full py-8 text-center text-gray-400">
+                      No delivery partners match the selected filter.
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
             )}
@@ -1288,9 +1403,11 @@ const AdminDashboard = () => {
               <label className="block font-bold mb-1">Assign Delivery Partner:</label>
               <select value={selectedAgentId} onChange={(e) => setSelectedAgentId(e.target.value)} className="input-field">
                 <option value="">-- Unassigned --</option>
-                {deliveryAgents.map((ag) => (
-                  <option key={ag._id} value={ag._id}>{ag.name} ({ag.phone})</option>
-                ))}
+                {deliveryAgents
+                  .filter((ag) => (ag.accountStatus || 'Active') === 'Active')
+                  .map((ag) => (
+                    <option key={ag._id} value={ag._id}>{ag.name} ({ag.phone})</option>
+                  ))}
               </select>
             </div>
             <div>

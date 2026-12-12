@@ -6,6 +6,7 @@ import {
   toggleUserStatus,
   getDeliveryPersonnel,
   createDeliveryPersonnel,
+  reviewDeliveryApplication,
   assignDeliveryOrder,
   updateProductApproval,
   getAllReviews,
@@ -39,6 +40,7 @@ router.get('/audit-logs', authenticateUser, authorizeAdmin, getAuditLogs);
 // Delivery Fleet & Order Management
 router.get('/delivery-personnel', authenticateUser, authorizeAdmin, getDeliveryPersonnel);
 router.post('/delivery-personnel', authenticateUser, authorizeAdmin, createDeliveryPersonnel);
+router.patch('/delivery-personnel/:id/review', authenticateUser, authorizeAdmin, reviewDeliveryApplication);
 router.post('/assign-delivery', authenticateUser, authorizeAdmin, assignDeliveryOrder);
 router.patch('/orders/:id/status', authenticateUser, authorizeAdmin, updateOrderStatus);
 

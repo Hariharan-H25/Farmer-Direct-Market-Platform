@@ -20,7 +20,8 @@ const userSchema = mongoose.Schema({
     vehicleType: { type: String, default: 'Two-Wheeler' },
     vehicleNumber: { type: String, default: '' },
     serviceZone: { type: String, default: '' },
-    isAvailable: { type: Boolean, default: true }
+    isAvailable: { type: Boolean, default: true },
+    rejectionReason: { type: String, default: '' }
   },
   location: {
     district: { type: String },

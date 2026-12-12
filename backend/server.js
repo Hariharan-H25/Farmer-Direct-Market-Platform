@@ -67,6 +67,7 @@ const authLimiter = rateLimit({
 app.use('/api/', apiLimiter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/delivery-register', authLimiter);
 app.use('/api/auth/verify-otp', authLimiter);
 app.use('/api/auth/resend-otp', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);

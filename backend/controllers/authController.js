@@ -75,8 +75,12 @@ export const login = async (req, res) => {
       return res.status(403).json({
         message:
           existingUser.accountStatus === 'Pending'
-            ? 'Your account is pending activation or verification.'
-            : 'Your account is not authorized or has been suspended. Please contact platform support.'
+            ? existingUser.role === 'delivery'
+              ? 'Your delivery partner application is currently Pending Admin Approval. You can log in once an administrator approves your account.'
+              : 'Your account is pending activation or verification.'
+            : existingUser.role === 'delivery'
+              ? 'Your delivery partner account has been suspended or declined. Please contact platform support.'
+              : 'Your account is not authorized or has been suspended. Please contact platform support.'
       });
     }
 
@@ -105,6 +109,89 @@ export const login = async (req, res) => {
     logger.error('Login error: ' + error.message);
     res.status(500).json({ message: 'Something went wrong during login.' });
   }
+};
+
+const dispatchRegistrationOtp = async ({
+  res,
+  normalizedEmail,
+  fullName,
+  userRole,
+  pendingUserData,
+  successMessage
+}) => {
+  // Check active cooldown before replacing OTP (do not block if previous OTP already expired)
+  const activeOtp = await OTP.findOne({ email: normalizedEmail, purpose: 'registration' }).sort({
+    createdAt: -1
+  });
+  if (
+    activeOtp &&
+    activeOtp.otpHash !== 'EXPIRED' &&
+    new Date() < new Date(activeOtp.expiresAt) &&
+    activeOtp.resendCooldownUntil &&
+    new Date() < new Date(activeOtp.resendCooldownUntil)
+  ) {
+    const waitSeconds = Math.ceil((new Date(activeOtp.resendCooldownUntil) - new Date()) / 1000);
+    return res.status(429).json({
+      message: `Please wait ${waitSeconds} seconds before requesting another verification code.`,
+      waitSeconds
+    });
+  }
+
+  if (!isEmailConfigured()) {
+    return res.status(503).json({
+      message: 'Email delivery is not configured on the server. Please set EMAIL_USER and EMAIL_PASS.',
+      requiresOtp: false,
+      email: normalizedEmail,
+      error: 'PROVIDER_NOT_CONFIGURED'
+    });
+  }
+
+  const rawOtp = crypto.randomInt(100000, 1000000).toString();
+  const hashedOtp = await bcrypt.hash(rawOtp, 10);
+  const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
+  const sessionExpiresAt = new Date(Date.now() + OTP_SESSION_TTL_MS);
+
+  const createdOtp = await OTP.create({
+    email: normalizedEmail,
+    otpHash: hashedOtp,
+    purpose: 'registration',
+    pendingUserData,
+    expiresAt,
+    sessionExpiresAt,
+    resendCooldownUntil: new Date(Date.now() + RESEND_COOLDOWN_MS)
+  });
+
+  const sendResult = await sendVerificationOTPEmail(normalizedEmail, rawOtp, fullName.split(' ')[0]);
+
+  if (!sendResult.success) {
+    await OTP.deleteOne({ _id: createdOtp._id });
+    logger.warn(`OTP email delivery failed for ${normalizedEmail}: ${sendResult.message}`);
+    const statusCode = sendResult.error === 'BOUNCED_EMAIL' || sendResult.error === 'RECIPIENT_REJECTED' ? 400 : 503;
+    return res.status(statusCode).json({
+      message:
+        sendResult.message ||
+        'Failed to send verification code to your email. Please verify your email address or server SMTP configuration.',
+      requiresOtp: false,
+      email: normalizedEmail,
+      error: sendResult.error
+    });
+  }
+
+  await OTP.deleteMany({
+    email: normalizedEmail,
+    purpose: 'registration',
+    _id: { $ne: createdOtp._id }
+  });
+
+  return res.status(201).json({
+    message:
+      successMessage ||
+      'A 6-digit verification code has been sent to your email address (valid for 5 minutes). Please enter the OTP to activate your account.',
+    requiresOtp: true,
+    email: normalizedEmail,
+    role: userRole,
+    expiresInSeconds: 300
+  });
 };
 
 export const register = async (req, res) => {
@@ -233,81 +320,181 @@ export const register = async (req, res) => {
       });
     }
 
-    // Check active cooldown before replacing OTP (do not block if previous OTP already expired)
-    const activeOtp = await OTP.findOne({ email: normalizedEmail, purpose: 'registration' }).sort({
-      createdAt: -1
-    });
-    if (
-      activeOtp &&
-      activeOtp.otpHash !== 'EXPIRED' &&
-      new Date() < new Date(activeOtp.expiresAt) &&
-      activeOtp.resendCooldownUntil &&
-      new Date() < new Date(activeOtp.resendCooldownUntil)
-    ) {
-      const waitSeconds = Math.ceil((new Date(activeOtp.resendCooldownUntil) - new Date()) / 1000);
-      return res.status(429).json({
-        message: `Please wait ${waitSeconds} seconds before requesting another verification code.`,
-        waitSeconds
-      });
-    }
-
-    if (!isEmailConfigured()) {
-      return res.status(503).json({
-        message: 'Email delivery is not configured on the server. Please set EMAIL_USER and EMAIL_PASS.',
-        requiresOtp: false,
-        email: normalizedEmail,
-        error: 'PROVIDER_NOT_CONFIGURED'
-      });
-    }
-
-    const rawOtp = crypto.randomInt(100000, 1000000).toString();
-    const hashedOtp = await bcrypt.hash(rawOtp, 10);
-    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
-    const sessionExpiresAt = new Date(Date.now() + OTP_SESSION_TTL_MS);
-
-    const createdOtp = await OTP.create({
-      email: normalizedEmail,
-      otpHash: hashedOtp,
-      purpose: 'registration',
-      pendingUserData,
-      expiresAt,
-      sessionExpiresAt,
-      resendCooldownUntil: new Date(Date.now() + RESEND_COOLDOWN_MS)
-    });
-
-    const sendResult = await sendVerificationOTPEmail(normalizedEmail, rawOtp, fullName.split(' ')[0]);
-
-    if (!sendResult.success) {
-      await OTP.deleteOne({ _id: createdOtp._id });
-      logger.warn(`OTP email delivery failed for ${normalizedEmail}: ${sendResult.message}`);
-      const statusCode = sendResult.error === 'BOUNCED_EMAIL' || sendResult.error === 'RECIPIENT_REJECTED' ? 400 : 503;
-      return res.status(statusCode).json({
-        message:
-          sendResult.message ||
-          'Failed to send verification code to your email. Please verify your email address or server SMTP configuration.',
-        requiresOtp: false,
-        email: normalizedEmail,
-        error: sendResult.error
-      });
-    }
-
-    await OTP.deleteMany({
-      email: normalizedEmail,
-      purpose: 'registration',
-      _id: { $ne: createdOtp._id }
-    });
-
-    res.status(201).json({
-      message:
-        'A 6-digit verification code has been sent to your email address (valid for 5 minutes). Please enter the OTP to activate your account.',
-      requiresOtp: true,
-      email: normalizedEmail,
-      role: userRole,
-      expiresInSeconds: 300
+    return await dispatchRegistrationOtp({
+      res,
+      normalizedEmail,
+      fullName,
+      userRole,
+      pendingUserData
     });
   } catch (error) {
     logger.error('Registration error: ' + error.message);
     res.status(500).json({ message: error.message || 'Something went wrong during registration.' });
+  }
+};
+
+export const registerDeliveryPartner = async (req, res) => {
+  let {
+    email,
+    password,
+    confirmPassword,
+    firstName,
+    lastName,
+    name,
+    role,
+    phone,
+    mobile,
+    address,
+    district,
+    city,
+    state,
+    vehicleType,
+    vehicleNumber,
+    serviceZone
+  } = req.body;
+
+  try {
+    // Enforce backend-assigned delivery role; reject any privilege escalation attempt
+    if (role !== undefined && role !== null && String(role).trim().toLowerCase() !== 'delivery') {
+      logger.warn(`Blocked role selection attempt on delivery-register (${role}, ${email})`);
+      return res.status(403).json({
+        message: 'Role modification is not permitted. This portal creates delivery partner accounts only.'
+      });
+    }
+
+    if (!firstName && name) {
+      const parts = String(name).trim().split(/\s+/);
+      firstName = parts[0] || '';
+      lastName = parts.slice(1).join(' ');
+    }
+
+    const fullName = [firstName ? String(firstName).trim() : '', lastName ? String(lastName).trim() : '']
+      .filter(Boolean)
+      .join(' ');
+
+    if (!email || !password || fullName.length < 2) {
+      return res.status(400).json({ message: 'Please enter your full name, valid email address, and password.' });
+    }
+
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters long.' });
+    }
+
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      return res.status(400).json({ message: "Passwords don't match." });
+    }
+
+    const emailCheck = await validateEmailAndDomain(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ message: emailCheck.message });
+    }
+    const normalizedEmail = emailCheck.email;
+
+    const cleanedPhone = (phone || mobile || '').toString().replace(/\D/g, '');
+    const normalizedPhone = cleanedPhone.slice(-10);
+    if (cleanedPhone.length < 10 || normalizedPhone.length !== 10 || /^(\d)\1{9}$/.test(normalizedPhone)) {
+      return res.status(400).json({ message: 'Please enter a valid 10-digit mobile number.' });
+    }
+
+    const cleanAddress = address ? String(address).trim() : '';
+    if (cleanAddress.length < 5) {
+      return res.status(400).json({ message: 'Please enter your complete residential address.' });
+    }
+
+    const cleanDistrict = (district || city || '').toString().trim();
+    const cleanServiceZone = (serviceZone || cleanDistrict || '').toString().trim();
+    if (!cleanDistrict && !cleanServiceZone) {
+      return res.status(400).json({ message: 'Please specify your delivery service city or district.' });
+    }
+
+    const ALLOWED_VEHICLE_TYPES = ['Two-Wheeler', 'Bicycle / EV', 'Auto / Tempo', 'Mini-Truck / Van'];
+    const requestedVehicle = vehicleType ? String(vehicleType).trim() : 'Two-Wheeler';
+    const cleanVehicleType = ALLOWED_VEHICLE_TYPES.includes(requestedVehicle) ? requestedVehicle : 'Two-Wheeler';
+    const cleanVehicleNumber = vehicleNumber ? String(vehicleNumber).trim().toUpperCase() : '';
+    if (cleanVehicleType !== 'Bicycle / EV' && cleanVehicleNumber.length < 4) {
+      return res.status(400).json({ message: 'Please enter a valid vehicle registration number.' });
+    }
+
+    const existingEmailUser = await User.findOne({ email: normalizedEmail });
+    if (existingEmailUser && existingEmailUser.isVerified) {
+      return res.status(400).json({
+        message: 'An account already exists with this email address. Please login instead.'
+      });
+    }
+
+    const existingPhoneUser = await User.findOne({
+      phone: normalizedPhone,
+      isVerified: true,
+      ...(existingEmailUser ? { _id: { $ne: existingEmailUser._id } } : {})
+    });
+    if (existingPhoneUser) {
+      return res.status(400).json({
+        message: 'An account is already registered with this mobile number.'
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const pendingUserData = {
+      email: normalizedEmail,
+      password: hashedPassword,
+      name: fullName,
+      role: 'delivery',
+      phone: normalizedPhone,
+      address: cleanAddress,
+      location: {
+        district: cleanDistrict || cleanServiceZone,
+        state: state ? String(state).trim() : 'Tamil Nadu'
+      },
+      deliveryDetails: {
+        vehicleType: cleanVehicleType,
+        vehicleNumber: cleanVehicleNumber,
+        serviceZone: cleanServiceZone || cleanDistrict,
+        isAvailable: true,
+        rejectionReason: ''
+      },
+      isVerified: false,
+      isAuthorized: false,
+      accountStatus: 'Pending'
+    };
+
+    if (process.env.NODE_ENV === 'test' && !req.body.requireOtp) {
+      let testDeliveryRecord = existingEmailUser;
+      if (testDeliveryRecord) {
+        Object.assign(testDeliveryRecord, pendingUserData, {
+          role: 'delivery',
+          isVerified: true,
+          isAuthorized: false,
+          accountStatus: 'Pending'
+        });
+        await testDeliveryRecord.save();
+      } else {
+        testDeliveryRecord = await User.create({
+          ...pendingUserData,
+          role: 'delivery',
+          isVerified: true,
+          isAuthorized: false,
+          accountStatus: 'Pending'
+        });
+      }
+      return res.status(201).json({
+        result: sanitizeUser(testDeliveryRecord),
+        pendingApproval: true,
+        message: 'Delivery partner application submitted and pending Admin approval.'
+      });
+    }
+
+    return await dispatchRegistrationOtp({
+      res,
+      normalizedEmail,
+      fullName,
+      userRole: 'delivery',
+      pendingUserData,
+      successMessage:
+        'A 6-digit verification code has been sent to your email address (valid for 5 minutes). Verify your email to submit your application for Admin approval.'
+    });
+  } catch (error) {
+    logger.error('Delivery registration error: ' + error.message);
+    res.status(500).json({ message: error.message || 'Something went wrong during delivery partner registration.' });
   }
 };
 
@@ -374,6 +561,64 @@ export const verifyOTP = async (req, res) => {
     if (existingUser && existingUser.isVerified) {
       return res.status(400).json({
         message: 'Account is already verified. Please sign in with your password.'
+      });
+    }
+
+    const pendingData = otpRecord.pendingUserData || {};
+    const targetRole =
+      pendingData.role === 'delivery'
+        ? 'delivery'
+        : pendingData.role === 'farmer'
+          ? 'farmer'
+          : existingUser?.role === 'delivery'
+            ? 'delivery'
+            : 'buyer';
+
+    if (targetRole === 'delivery') {
+      const candidatePhone = pendingData.phone || existingUser?.phone;
+      if (candidatePhone) {
+        const duplicatePhone = await User.findOne({
+          phone: candidatePhone,
+          isVerified: true,
+          ...(existingUser ? { _id: { $ne: existingUser._id } } : {})
+        });
+        if (duplicatePhone) {
+          return res.status(400).json({
+            message: 'An account is already registered with this mobile number.'
+          });
+        }
+      }
+
+      let deliveryApplicant = existingUser;
+      if (deliveryApplicant) {
+        deliveryApplicant.isVerified = true;
+        deliveryApplicant.accountStatus = 'Pending';
+        deliveryApplicant.isAuthorized = false;
+        deliveryApplicant.role = 'delivery';
+        if (pendingData.name) deliveryApplicant.name = pendingData.name;
+        if (pendingData.password) deliveryApplicant.password = pendingData.password;
+        if (pendingData.phone) deliveryApplicant.phone = pendingData.phone;
+        if (pendingData.address !== undefined) deliveryApplicant.address = pendingData.address;
+        if (pendingData.location) deliveryApplicant.location = pendingData.location;
+        if (pendingData.deliveryDetails) deliveryApplicant.deliveryDetails = pendingData.deliveryDetails;
+        await deliveryApplicant.save();
+      } else if (otpRecord.pendingUserData) {
+        deliveryApplicant = await User.create({
+          ...pendingData,
+          role: 'delivery',
+          isVerified: true,
+          isAuthorized: false,
+          accountStatus: 'Pending'
+        });
+      } else {
+        return res.status(400).json({ message: 'Registration session data expired. Please register again.' });
+      }
+
+      return res.status(200).json({
+        message:
+          'Email verified! Your delivery partner application is Pending Admin Approval. You can log in once an administrator approves your account.',
+        pendingApproval: true,
+        result: sanitizeUser(deliveryApplicant)
       });
     }
 
@@ -502,7 +747,8 @@ export const resendOTP = async (req, res) => {
             name: user.name,
             email: user.email,
             phone: user.phone,
-            role: user.role === 'farmer' ? 'farmer' : 'buyer'
+            role: user.role === 'delivery' ? 'delivery' : user.role === 'farmer' ? 'farmer' : 'buyer',
+            ...(user.deliveryDetails ? { deliveryDetails: user.deliveryDetails } : {})
           }
         : null);
     const nextResendCount = (existingOtp?.resendCount || 0) + 1;

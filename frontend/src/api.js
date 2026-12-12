@@ -88,7 +88,7 @@ API.interceptors.response.use(
       localStorage.removeItem('profile');
       if (hasProfile && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('fc:unauthorized'));
-        const publicPaths = ['/', '/login', '/user-login', '/farmer-login', '/delivery-login', '/admin-login', '/register', '/verify-otp', '/forgot-password'];
+        const publicPaths = ['/', '/login', '/user-login', '/farmer-login', '/delivery-login', '/delivery-register', '/admin-login', '/register', '/verify-otp', '/forgot-password'];
         if (!publicPaths.some((p) => window.location.pathname === p || window.location.pathname.startsWith('/login/'))) {
           window.location.href = '/';
         }
@@ -101,6 +101,7 @@ API.interceptors.response.use(
 // Auth & Account
 export const signIn = (formData) => API.post('/auth/login', formData);
 export const signUp = (formData) => API.post('/auth/register', formData);
+export const deliverySignUp = (formData) => API.post('/auth/delivery-register', formData);
 export const verifyOTP = (otpData) => API.post('/auth/verify-otp', otpData);
 export const resendOTP = (emailData) => API.post('/auth/resend-otp', emailData);
 export const forgotPassword = (data) => API.post('/auth/forgot-password', data);
@@ -188,6 +189,7 @@ export const fetchAdminStats = () => API.get('/admin/stats');
 export const fetchFarmerStats = () => API.get('/admin/farmer-stats');
 export const fetchDeliveryPersonnel = () => API.get('/admin/delivery-personnel');
 export const createDeliveryPersonnel = (data) => API.post('/admin/delivery-personnel', data);
+export const reviewDeliveryApplication = (id, data) => API.patch(`/admin/delivery-personnel/${id}/review`, data);
 export const assignDeliveryToOrder = (data) => API.post('/admin/assign-delivery', data);
 export const updateOrderStatusByAdmin = (id, data) => API.patch(`/admin/orders/${id}/status`, data);
 export const updateProductApproval = (id, data) => API.patch(`/admin/products/${id}/approval`, data);

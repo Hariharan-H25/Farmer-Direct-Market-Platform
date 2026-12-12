@@ -3,6 +3,7 @@ import { body } from 'express-validator';
 import {
   login,
   register,
+  registerDeliveryPartner,
   verifyOTP,
   resendOTP,
   forgotPassword,
@@ -38,6 +39,8 @@ router.post(
   handleUploadMiddleware(imageUpload.single('produceImage')),
   register
 );
+
+router.post('/delivery-register', registerDeliveryPartner);
 
 router.post(
   '/verify-otp',

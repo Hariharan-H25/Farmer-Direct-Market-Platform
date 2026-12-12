@@ -178,6 +178,37 @@ export const fetchRoadRoute = async ({ startLat, startLng, endLat, endLng, signa
   return { ok: false, reason: 'Road route temporarily unavailable' };
 };
 
+export const LEAFLET_TILE_LAYERS = {
+  street: {
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    maxZoom: 18,
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'
+  }
+};
+
+export const applyLeafletBaseLayer = (L, map, tileLayerRef, style = 'street') => {
+  if (!L || !map) return;
+  const cfg = LEAFLET_TILE_LAYERS[style] || LEAFLET_TILE_LAYERS.street;
+  if (tileLayerRef.current) {
+    try {
+      map.removeLayer(tileLayerRef.current);
+    } catch {
+      // ignore stale layer reference
+    }
+    tileLayerRef.current = null;
+  }
+  tileLayerRef.current = L.tileLayer(cfg.url, {
+    maxZoom: cfg.maxZoom,
+    attribution: cfg.attribution
+  }).addTo(map);
+  tileLayerRef.current.bringToBack?.();
+};
+
 export const parseGoogleAddressComponents = (components = []) => {
   const get = (types) => {
     const comp = components.find((c) => types.some((t) => c.types.includes(t)));

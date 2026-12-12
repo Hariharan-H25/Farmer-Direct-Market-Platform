@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Navigation, CheckCircle2, AlertCircle, Loader2, Search, LocateFixed } from 'lucide-react';
+import { MapPin, Navigation, CheckCircle2, AlertCircle, Loader2, Search, LocateFixed, Layers } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   loadGoogleMaps,
   searchLocationSuggestions,
   reverseGeocodeOsm,
-  parseGoogleAddressComponents
+  parseGoogleAddressComponents,
+  applyLeafletBaseLayer
 } from '../utils/googleMaps';
 
 const createCustomerPinIcon = () => {
@@ -46,6 +48,7 @@ const AddressMapPicker = ({
   title = 'Pinpoint Delivery Destination on Map'
 }) => {
   const { theme } = useTheme();
+  const { t } = useLanguage();
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
@@ -59,6 +62,7 @@ const AddressMapPicker = ({
   }, [onLocationConfirmed]);
 
   const [mapEngine, setMapEngine] = useState('loading'); // 'google' | 'osm' | 'loading'
+  const [mapStyle, setMapStyle] = useState('street'); // 'street' | 'satellite'
   const [coordsOverride, setCoordsOverride] = useState(null);
   const [locating, setLocating] = useState(false);
   const [gpsError, setGpsError] = useState('');
@@ -226,10 +230,7 @@ const AddressMapPicker = ({
         attributionControl: true
       });
 
-      tileLayerRef.current = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
-      }).addTo(map);
+      applyLeafletBaseLayer(L, map, tileLayerRef, 'street');
       L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
       const marker = L.marker([initCfg.lat, initCfg.lng], {
@@ -290,11 +291,16 @@ const AddressMapPicker = ({
 
   // Update Leaflet theme class cleanly without tearing down OSM tiles
   useEffect(() => {
+    if (mapEngine === 'google' && googleMapRef.current) {
+      googleMapRef.current.setMapTypeId(mapStyle === 'satellite' ? 'hybrid' : 'roadmap');
+      return;
+    }
     if (mapEngine !== 'osm' || !mapInstanceRef.current) return;
+    applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle);
     setTimeout(() => {
       if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
     }, 100);
-  }, [theme, mapEngine]);
+  }, [theme, mapEngine, mapStyle]);
 
   // Debounced OSM location autocomplete when not using Google Places Autocomplete
   useEffect(() => {
@@ -454,18 +460,44 @@ const AddressMapPicker = ({
       )}
 
       <div className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-inner">
-        <div ref={mapContainerRef} className={`h-56 sm:h-64 w-full z-10 ${theme === 'dark' ? 'fc-map-dark' : ''}`} />
-        <button
-          type="button"
-          onClick={() => updateMapPosition(currentCoords.lat, currentCoords.lng, 15)}
-          title="Recenter Pin"
-          className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 bg-white/95 dark:bg-gray-900/95 hover:bg-white dark:hover:bg-gray-800 backdrop-blur px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-700 dark:text-gray-200 shadow-sm cursor-pointer"
-        >
-          <LocateFixed size={12} className="text-primary dark:text-emerald-400" />
-          <span>Recenter</span>
-        </button>
-        <div className="absolute top-2.5 left-12 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-600 dark:text-gray-300 pointer-events-none">
-          {mapEngine === 'google' ? 'Google Maps Interactive' : 'OpenStreetMap Interactive'}
+        <div
+          ref={mapContainerRef}
+          className={`h-56 sm:h-64 w-full z-10 ${theme === 'dark' ? 'fc-map-dark' : ''} ${mapStyle === 'satellite' ? 'fc-map-satellite' : ''}`}
+        />
+        <div className="absolute top-2.5 right-2.5 left-12 z-20 flex flex-wrap items-center justify-end gap-1.5 pointer-events-none">
+          <div className="pointer-events-auto inline-flex items-center p-0.5 rounded-lg bg-white/95 dark:bg-gray-900/95 border border-gray-200 dark:border-gray-700 text-[10px] font-bold shadow-sm">
+            <button
+              type="button"
+              onClick={() => setMapStyle('street')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                mapStyle === 'street' ? 'bg-primary text-white' : 'text-gray-600 dark:text-gray-300'
+              }`}
+            >
+              <Layers size={11} />
+              <span>{t('mapStreetView') || 'Street'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapStyle('satellite')}
+              className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                mapStyle === 'satellite' ? 'bg-primary text-white' : 'text-gray-600 dark:text-gray-300'
+              }`}
+            >
+              {t('mapSatelliteView') || 'Satellite'}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => updateMapPosition(currentCoords.lat, currentCoords.lng, 15)}
+            title="Recenter Pin"
+            className="pointer-events-auto inline-flex items-center gap-1 bg-white/95 dark:bg-gray-900/95 hover:bg-white dark:hover:bg-gray-800 backdrop-blur px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-700 dark:text-gray-200 shadow-sm cursor-pointer"
+          >
+            <LocateFixed size={12} className="text-primary dark:text-emerald-400" />
+            <span>Recenter</span>
+          </button>
+        </div>
+        <div className="hidden sm:block absolute bottom-6 right-2.5 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-600 dark:text-gray-300 pointer-events-none">
+          {mapEngine === 'google' ? 'Google Maps Interactive' : 'OpenStreetMap • Esri Imagery'}
         </div>
       </div>
 

@@ -176,6 +176,8 @@ const translations = {
     gpsSignalPaused: 'Signal Paused',
     gpsSignalPending: 'Awaiting Live GPS',
     liveSpeedLabel: 'Speed',
+    mapStreetView: 'Street',
+    mapSatelliteView: 'Satellite',
 
     // Order Status Names
     Pending: 'Order Placed',
@@ -448,6 +450,8 @@ const translations = {
     gpsSignalPaused: 'சிக்னல் இடைநிறுத்தப்பட்டது',
     gpsSignalPending: 'நேரடி GPS காத்திருக்கிறது',
     liveSpeedLabel: 'வேகம்',
+    mapStreetView: 'தெரு வரைபடம்',
+    mapSatelliteView: 'செயற்கைக்கோள்',
 
     // Order Status Names
     Pending: 'ஆர்டர் செய்யப்பட்டது',

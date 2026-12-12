@@ -12,11 +12,12 @@ import {
   MapPin,
   Store,
   Truck,
-  Radio
+  Radio,
+  Layers
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
-import { loadGoogleMaps, fetchRoadRoute } from '../utils/googleMaps';
+import { loadGoogleMaps, fetchRoadRoute, applyLeafletBaseLayer } from '../utils/googleMaps';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -105,6 +106,7 @@ const DeliveryMap = ({
   const tileLayerRef = useRef(null);
   const markersRef = useRef({});
   const plannedPolylineRef = useRef(null);
+  const activeHaloPolylineRef = useRef(null);
   const activePolylineRef = useRef(null);
   const googleMapRef = useRef(null);
   const googleDirectionsRef = useRef(null);
@@ -113,6 +115,11 @@ const DeliveryMap = ({
   const latestPointsRef = useRef([]);
 
   const [mapEngine, setMapEngine] = useState('osm');
+  const [mapStyle, setMapStyle] = useState('street'); // 'street' | 'satellite'
+  const mapStyleRef = useRef('street');
+  useEffect(() => {
+    mapStyleRef.current = mapStyle;
+  }, [mapStyle]);
   const [routeState, setRouteState] = useState('idle'); // 'idle' | 'loading' | 'ready' | 'unavailable'
   const [routeInfo, setRouteInfo] = useState({ distanceKm: null, durationMins: null, legLabel: '' });
   const [nowTs, setNowTs] = useState(() => Date.now());
@@ -346,10 +353,7 @@ const DeliveryMap = ({
       const map = mapInstanceRef.current;
 
       if (!tileLayerRef.current) {
-        tileLayerRef.current = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap contributors'
-        }).addTo(map);
+        applyLeafletBaseLayer(L, map, tileLayerRef, mapStyleRef.current);
       }
 
       const activeBounds = [];
@@ -506,14 +510,28 @@ const DeliveryMap = ({
 
           if (activeRes.ok) {
             const legColor = hasLive ? '#0284c7' : '#0F5A32';
+            if (activeHaloPolylineRef.current) {
+              activeHaloPolylineRef.current.setLatLngs(activeRes.coordinates);
+            } else {
+              activeHaloPolylineRef.current = L.polyline(activeRes.coordinates, {
+                color: '#ffffff',
+                weight: 8,
+                opacity: 0.78,
+                lineCap: 'round',
+                lineJoin: 'round'
+              }).addTo(map);
+            }
             if (activePolylineRef.current) {
               activePolylineRef.current.setLatLngs(activeRes.coordinates);
               activePolylineRef.current.setStyle({ color: legColor });
+              activePolylineRef.current.bringToFront?.();
             } else {
               activePolylineRef.current = L.polyline(activeRes.coordinates, {
                 color: legColor,
-                weight: 5,
-                opacity: 0.92
+                weight: 4.5,
+                opacity: 0.96,
+                lineCap: 'round',
+                lineJoin: 'round'
               }).addTo(map);
             }
 
@@ -529,6 +547,10 @@ const DeliveryMap = ({
               ...(plannedRes?.ok ? plannedRes.coordinates : [])
             ]);
           } else {
+            if (activeHaloPolylineRef.current) {
+              map.removeLayer(activeHaloPolylineRef.current);
+              activeHaloPolylineRef.current = null;
+            }
             if (activePolylineRef.current) {
               map.removeLayer(activePolylineRef.current);
               activePolylineRef.current = null;
@@ -540,6 +562,10 @@ const DeliveryMap = ({
         }
       } else {
         lastOsrmRouteRef.current = '';
+        if (activeHaloPolylineRef.current) {
+          map.removeLayer(activeHaloPolylineRef.current);
+          activeHaloPolylineRef.current = null;
+        }
         if (activePolylineRef.current) {
           map.removeLayer(activePolylineRef.current);
           activePolylineRef.current = null;
@@ -588,6 +614,16 @@ const DeliveryMap = ({
   ]);
 
   useEffect(() => {
+    if (mapEngine === 'google' && googleMapRef.current) {
+      googleMapRef.current.setMapTypeId(mapStyle === 'satellite' ? 'hybrid' : 'roadmap');
+      return;
+    }
+    if (mapEngine === 'osm' && mapInstanceRef.current) {
+      applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle);
+    }
+  }, [mapStyle, mapEngine]);
+
+  useEffect(() => {
     const containerEl = mapContainerRef.current;
     let observer = null;
     if (containerEl && typeof ResizeObserver !== 'undefined') {
@@ -610,6 +646,7 @@ const DeliveryMap = ({
         tileLayerRef.current = null;
         markersRef.current = {};
         plannedPolylineRef.current = null;
+        activeHaloPolylineRef.current = null;
         activePolylineRef.current = null;
       }
       if (containerEl && containerEl._leaflet_id) {
@@ -752,20 +789,50 @@ const DeliveryMap = ({
         </div>
       )}
 
-      {/* Map Viewport + Floating Recenter / Refresh Controls */}
+      {/* Map Viewport + Floating Layer / Recenter / Refresh Controls */}
       <div className="relative">
         <div
           ref={mapContainerRef}
-          className={`w-full h-[320px] sm:h-[400px] relative z-10 ${theme === 'dark' ? 'fc-map-dark' : ''}`}
+          className={`w-full h-[320px] sm:h-[400px] relative z-10 ${theme === 'dark' ? 'fc-map-dark' : ''} ${mapStyle === 'satellite' ? 'fc-map-satellite' : ''}`}
         />
 
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+        <div className="absolute top-3 right-3 left-14 z-20 flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 pointer-events-none">
+          <div
+            role="group"
+            aria-label="Map layer switch"
+            className="pointer-events-auto inline-flex items-center p-0.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-gray-200 dark:border-gray-700 shadow-md text-[11px] font-bold"
+          >
+            <button
+              type="button"
+              onClick={() => setMapStyle('street')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                mapStyle === 'street'
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Layers size={12} />
+              <span>{t('mapStreetView') || 'Street'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapStyle('satellite')}
+              className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                mapStyle === 'satellite'
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {t('mapSatelliteView') || 'Satellite'}
+            </button>
+          </div>
+
           {hasAnyCoords && (
             <button
               type="button"
               onClick={handleRecenter}
               title={t('recenterMap')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 shadow-md text-[11px] font-bold cursor-pointer transition-colors"
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 shadow-md text-[11px] font-bold cursor-pointer transition-colors"
             >
               <LocateFixed size={13} className="text-primary dark:text-emerald-400" />
               <span>{t('recenterMap')}</span>
@@ -778,7 +845,7 @@ const DeliveryMap = ({
               onClick={handleManualRefresh}
               disabled={refreshing}
               title={t('refreshLocation')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 shadow-md text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-60"
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 shadow-md text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-60"
             >
               <RefreshCw size={13} className={`text-sky-600 dark:text-sky-400 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{t('refreshLocation')}</span>

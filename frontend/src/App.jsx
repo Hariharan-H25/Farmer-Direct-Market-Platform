@@ -15,6 +15,7 @@ import Login from './pages/Login';
 import CustomerLogin from './pages/CustomerLogin';
 import FarmerLogin from './pages/FarmerLogin';
 import DeliveryLogin from './pages/DeliveryLogin';
+import DeliveryRegister from './pages/DeliveryRegister';
 import AdminLogin from './pages/AdminLogin';
 import Register from './pages/Register';
 
@@ -100,6 +101,7 @@ function App() {
             <Route path="/user-login" element={<CustomerLogin />} />
             <Route path="/farmer-login" element={<FarmerLogin />} />
             <Route path="/delivery-login" element={<DeliveryLogin />} />
+            <Route path="/delivery-register" element={<DeliveryRegister />} />
             <Route path="/admin-login" element={<AdminLogin />} />
             <Route path="/login/customer" element={<CustomerLogin />} />
             <Route path="/login/farmer" element={<FarmerLogin />} />

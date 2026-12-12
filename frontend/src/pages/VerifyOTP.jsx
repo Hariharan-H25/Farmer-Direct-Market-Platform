@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useLocation, useNavigate, Link } from 'react-router-dom';
-import { ShieldCheck, Mail, ArrowRight, Loader2, AlertCircle, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Mail, ArrowRight, Loader2, AlertCircle, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
 import { verifyOTP, resendOTP } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -22,6 +22,7 @@ const VerifyOTP = () => {
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [pendingApprovalState, setPendingApprovalState] = useState(null);
   const [cooldown, setCooldown] = useState(location.state?.fromLogin ? 0 : 60);
   const canResend = cooldown === 0;
 
@@ -49,6 +50,21 @@ const VerifyOTP = () => {
 
     try {
       const { data } = await verifyOTP({ email: email.trim(), otp: cleanOtp });
+      if (data?.pendingApproval) {
+        setSuccessMsg(
+          data.message ||
+            'Email verified! Your delivery partner application is pending Admin approval.'
+        );
+        setPendingApprovalState({
+          email: data?.result?.email || email.trim(),
+          name: data?.result?.name || '',
+          message:
+            data.message ||
+            'Email verified! Your delivery partner application is Pending Admin Approval. You can sign in once an administrator approves your account.'
+        });
+        return;
+      }
+
       if (data?.token && data?.result) {
         login(data);
         setSuccessMsg(data.message || "Account activated successfully!");
@@ -130,6 +146,28 @@ const VerifyOTP = () => {
           </div>
         )}
 
+        {pendingApprovalState ? (
+          <div className="space-y-5 text-center">
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2 text-left">
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-black text-xs uppercase tracking-wider">
+                <Clock size={16} className="shrink-0" />
+                <span>Pending Admin Approval</span>
+              </div>
+              <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
+                {pendingApprovalState.message}
+              </p>
+              <p className="text-[11px] font-mono text-gray-500 dark:text-gray-400">
+                Registered Email: {pendingApprovalState.email}
+              </p>
+            </div>
+            <Link
+              to="/delivery-login"
+              className="w-full bg-sky-600 hover:bg-sky-700 text-white font-black py-3.5 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 text-sm"
+            >
+              Go to Delivery Partner Login <ArrowRight size={16} />
+            </Link>
+          </div>
+        ) : (
         <form onSubmit={handleVerify} className="space-y-5">
           {!initialEmail && (
             <div className="text-left">
@@ -188,7 +226,9 @@ const VerifyOTP = () => {
             )}
           </button>
         </form>
+        )}
 
+        {!pendingApprovalState && (
         <div className="pt-3 border-t border-gray-100 dark:border-white/10 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
           <span>{t('didNotReceiveCode')}</span>
           <button
@@ -205,6 +245,7 @@ const VerifyOTP = () => {
             {canResend ? t('resendCode') : `${t('resendIn')} ${cooldown}${t('seconds')}`}
           </button>
         </div>
+        )}
 
         <div className="pt-2">
           <Link to="/" className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
