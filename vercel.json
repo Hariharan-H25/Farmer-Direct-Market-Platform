@@ -13,6 +13,22 @@
       "dest": "/frontend/assets/$1"
     },
     {
+      "src": "/images/(.*)",
+      "dest": "/frontend/images/$1"
+    },
+    {
+      "src": "/favicon.svg",
+      "dest": "/frontend/favicon.svg"
+    },
+    {
+      "src": "/icons.svg",
+      "dest": "/frontend/icons.svg"
+    },
+    {
+      "src": "/upi_qr.jpg",
+      "dest": "/frontend/upi_qr.jpg"
+    },
+    {
       "src": "/(.*)",
       "dest": "/frontend/index.html"
     }
