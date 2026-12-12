@@ -116,7 +116,9 @@ const DeliveryMap = ({
 
   const [mapEngine, setMapEngine] = useState('osm');
   const [mapStyle, setMapStyle] = useState('street'); // 'street' | 'satellite'
+  const [tileState, setTileState] = useState({ status: 'idle', error: '', provider: 'OpenStreetMap' });
   const mapStyleRef = useRef('street');
+  const appliedMapStyleRef = useRef(null);
   useEffect(() => {
     mapStyleRef.current = mapStyle;
   }, [mapStyle]);
@@ -353,7 +355,8 @@ const DeliveryMap = ({
       const map = mapInstanceRef.current;
 
       if (!tileLayerRef.current) {
-        applyLeafletBaseLayer(L, map, tileLayerRef, mapStyleRef.current);
+        applyLeafletBaseLayer(L, map, tileLayerRef, mapStyleRef.current, { onTileState: setTileState });
+        appliedMapStyleRef.current = mapStyleRef.current;
       }
 
       const activeBounds = [];
@@ -618,10 +621,20 @@ const DeliveryMap = ({
       googleMapRef.current.setMapTypeId(mapStyle === 'satellite' ? 'hybrid' : 'roadmap');
       return;
     }
-    if (mapEngine === 'osm' && mapInstanceRef.current) {
-      applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle);
+    if (mapEngine === 'osm' && mapInstanceRef.current && appliedMapStyleRef.current !== mapStyle) {
+      applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle, { onTileState: setTileState });
+      appliedMapStyleRef.current = mapStyle;
     }
   }, [mapStyle, mapEngine]);
+
+  // Recalculate dimensions cleanly after theme transitions without touching tile layers or markers
+  useEffect(() => {
+    if (mapEngine !== 'osm' || !mapInstanceRef.current) return;
+    const id = requestAnimationFrame(() => {
+      mapInstanceRef.current?.invalidateSize({ animate: false });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [theme, mapEngine]);
 
   useEffect(() => {
     const containerEl = mapContainerRef.current;
@@ -644,6 +657,7 @@ const DeliveryMap = ({
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
         tileLayerRef.current = null;
+        appliedMapStyleRef.current = null;
         markersRef.current = {};
         plannedPolylineRef.current = null;
         activeHaloPolylineRef.current = null;
@@ -790,11 +804,42 @@ const DeliveryMap = ({
       )}
 
       {/* Map Viewport + Floating Layer / Recenter / Refresh Controls */}
-      <div className="relative">
+      <div className={`relative ${theme === 'dark' ? 'fc-map-dark' : ''} ${mapStyle === 'satellite' ? 'fc-map-satellite' : ''}`}>
+        {/* Keep React className on Leaflet target static so React never wipes Leaflet runtime classes */}
         <div
           ref={mapContainerRef}
-          className={`w-full h-[320px] sm:h-[400px] relative z-10 ${theme === 'dark' ? 'fc-map-dark' : ''} ${mapStyle === 'satellite' ? 'fc-map-satellite' : ''}`}
+          className="w-full h-[320px] sm:h-[400px] relative z-10"
         />
+
+        {mapEngine === 'osm' && tileState.status === 'loading' && (
+          <div className="pointer-events-none absolute bottom-10 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-gray-200 dark:border-gray-700 text-[11px] font-bold text-gray-700 dark:text-gray-200 shadow-sm">
+            <RefreshCw size={11} className="animate-spin text-primary dark:text-emerald-400" />
+            <span>{t('mapTilesLoading') || 'Loading map tiles...'}</span>
+          </div>
+        )}
+
+        {mapEngine === 'osm' && tileState.status === 'error' && (
+          <div
+            role="alert"
+            className="absolute bottom-10 left-3 right-3 sm:right-auto sm:max-w-sm z-20 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-800 text-[11px] font-bold text-red-700 dark:text-red-300 shadow-md"
+          >
+            <span className="flex items-center gap-1.5">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{tileState.error || t('mapTilesError')}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (mapInstanceRef.current) {
+                  applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle, { onTileState: setTileState });
+                }
+              }}
+              className="px-2 py-1 rounded-lg bg-red-600 text-white hover:bg-red-700 cursor-pointer shrink-0"
+            >
+              {t('retryMapTiles') || 'Retry'}
+            </button>
+          </div>
+        )}
 
         <div className="absolute top-3 right-3 left-14 z-20 flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 pointer-events-none">
           <div

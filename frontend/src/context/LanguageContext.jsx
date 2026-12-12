@@ -178,6 +178,9 @@ const translations = {
     liveSpeedLabel: 'Speed',
     mapStreetView: 'Street',
     mapSatelliteView: 'Satellite',
+    mapTilesLoading: 'Loading map tiles...',
+    mapTilesError: 'Map tiles could not be loaded. Check network connection or retry.',
+    retryMapTiles: 'Retry',
 
     // Order Status Names
     Pending: 'Order Placed',
@@ -452,6 +455,9 @@ const translations = {
     liveSpeedLabel: 'வேகம்',
     mapStreetView: 'தெரு வரைபடம்',
     mapSatelliteView: 'செயற்கைக்கோள்',
+    mapTilesLoading: 'வரைபடம் ஏற்றப்படுகிறது...',
+    mapTilesError: 'வரைபடப் படங்களை ஏற்ற முடியவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.',
+    retryMapTiles: 'மீண்டும் முயற்சி',
 
     // Order Status Names
     Pending: 'ஆர்டர் செய்யப்பட்டது',

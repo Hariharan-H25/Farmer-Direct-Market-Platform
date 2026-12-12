@@ -182,31 +182,79 @@ export const LEAFLET_TILE_LAYERS = {
   street: {
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     maxZoom: 19,
+    maxNativeZoom: 19,
+    providerName: 'OpenStreetMap',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    maxZoom: 18,
+    maxZoom: 19,
+    maxNativeZoom: 18,
+    providerName: 'Esri World Imagery',
     attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'
   }
 };
 
-export const applyLeafletBaseLayer = (L, map, tileLayerRef, style = 'street') => {
+export const applyLeafletBaseLayer = (L, map, tileLayerRef, style = 'street', options = {}) => {
   if (!L || !map) return;
+  const { onTileState } = options;
   const cfg = LEAFLET_TILE_LAYERS[style] || LEAFLET_TILE_LAYERS.street;
+
   if (tileLayerRef.current) {
     try {
+      tileLayerRef.current.off?.();
       map.removeLayer(tileLayerRef.current);
     } catch {
       // ignore stale layer reference
     }
     tileLayerRef.current = null;
   }
-  tileLayerRef.current = L.tileLayer(cfg.url, {
+
+  let loadedCount = 0;
+  let errorCount = 0;
+  const layer = L.tileLayer(cfg.url, {
     maxZoom: cfg.maxZoom,
+    maxNativeZoom: cfg.maxNativeZoom,
     attribution: cfg.attribution
-  }).addTo(map);
-  tileLayerRef.current.bringToBack?.();
+  });
+
+  if (typeof onTileState === 'function') {
+    onTileState({ status: 'loading', error: '', provider: cfg.providerName });
+    layer.on('loading', () => {
+      loadedCount = 0;
+      errorCount = 0;
+      onTileState({ status: 'loading', error: '', provider: cfg.providerName });
+    });
+    layer.on('tileload', () => {
+      loadedCount += 1;
+      onTileState({ status: 'loading', error: '', provider: cfg.providerName });
+    });
+    layer.on('tileerror', () => {
+      errorCount += 1;
+      if (loadedCount === 0 && errorCount >= 3) {
+        onTileState({
+          status: 'error',
+          error: `${cfg.providerName} imagery is currently unavailable. Please retry or switch map view.`,
+          provider: cfg.providerName
+        });
+      }
+    });
+    layer.on('load', () => {
+      if (loadedCount === 0 && errorCount > 0) {
+        onTileState({
+          status: 'error',
+          error: `${cfg.providerName} imagery is currently unavailable. Please retry or switch map view.`,
+          provider: cfg.providerName
+        });
+      } else {
+        onTileState({ status: 'ready', error: '', provider: cfg.providerName });
+      }
+    });
+  }
+
+  layer.addTo(map);
+  layer.bringToBack?.();
+  tileLayerRef.current = layer;
 };
 
 export const parseGoogleAddressComponents = (components = []) => {

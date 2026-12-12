@@ -63,6 +63,12 @@ const AddressMapPicker = ({
 
   const [mapEngine, setMapEngine] = useState('loading'); // 'google' | 'osm' | 'loading'
   const [mapStyle, setMapStyle] = useState('street'); // 'street' | 'satellite'
+  const [tileState, setTileState] = useState({ status: 'idle', error: '', provider: 'OpenStreetMap' });
+  const mapStyleRef = useRef('street');
+  const appliedMapStyleRef = useRef(null);
+  useEffect(() => {
+    mapStyleRef.current = mapStyle;
+  }, [mapStyle]);
   const [coordsOverride, setCoordsOverride] = useState(null);
   const [locating, setLocating] = useState(false);
   const [gpsError, setGpsError] = useState('');
@@ -230,7 +236,8 @@ const AddressMapPicker = ({
         attributionControl: true
       });
 
-      applyLeafletBaseLayer(L, map, tileLayerRef, 'street');
+      applyLeafletBaseLayer(L, map, tileLayerRef, mapStyleRef.current, { onTileState: setTileState });
+      appliedMapStyleRef.current = mapStyleRef.current;
       L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
       const marker = L.marker([initCfg.lat, initCfg.lng], {
@@ -273,6 +280,8 @@ const AddressMapPicker = ({
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
+        tileLayerRef.current = null;
+        appliedMapStyleRef.current = null;
       }
       if (containerEl._leaflet_id) {
         delete containerEl._leaflet_id;
@@ -289,18 +298,27 @@ const AddressMapPicker = ({
     }
   }, [initialLocation, updateMapPosition]);
 
-  // Update Leaflet theme class cleanly without tearing down OSM tiles
+  // Switch Leaflet Street/Satellite layer or Google Maps Type cleanly without tearing down on theme change
   useEffect(() => {
     if (mapEngine === 'google' && googleMapRef.current) {
       googleMapRef.current.setMapTypeId(mapStyle === 'satellite' ? 'hybrid' : 'roadmap');
       return;
     }
     if (mapEngine !== 'osm' || !mapInstanceRef.current) return;
-    applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle);
-    setTimeout(() => {
-      if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
-    }, 100);
-  }, [theme, mapEngine, mapStyle]);
+    if (appliedMapStyleRef.current !== mapStyle) {
+      applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle, { onTileState: setTileState });
+      appliedMapStyleRef.current = mapStyle;
+    }
+  }, [mapEngine, mapStyle]);
+
+  // Recalculate dimensions after theme transitions without reloading or removing existing tiles
+  useEffect(() => {
+    if (mapEngine !== 'osm' || !mapInstanceRef.current) return;
+    const id = requestAnimationFrame(() => {
+      mapInstanceRef.current?.invalidateSize({ animate: false });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [theme, mapEngine]);
 
   // Debounced OSM location autocomplete when not using Google Places Autocomplete
   useEffect(() => {
@@ -459,11 +477,34 @@ const AddressMapPicker = ({
         </div>
       )}
 
-      <div className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-inner">
-        <div
-          ref={mapContainerRef}
-          className={`h-56 sm:h-64 w-full z-10 ${theme === 'dark' ? 'fc-map-dark' : ''} ${mapStyle === 'satellite' ? 'fc-map-satellite' : ''}`}
-        />
+      <div className={`relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 shadow-inner ${theme === 'dark' ? 'fc-map-dark' : ''} ${mapStyle === 'satellite' ? 'fc-map-satellite' : ''}`}>
+        {/* Keep React className on Leaflet target static so React never wipes Leaflet runtime classes */}
+        <div ref={mapContainerRef} className="h-56 sm:h-64 w-full z-10" />
+        {mapEngine === 'osm' && tileState.status === 'loading' && (
+          <div className="pointer-events-none absolute bottom-8 left-2.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 dark:bg-gray-900/95 border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-700 dark:text-gray-200 shadow-sm">
+            <Loader2 size={10} className="animate-spin text-primary dark:text-emerald-400" />
+            <span>{t('mapTilesLoading') || 'Loading map tiles...'}</span>
+          </div>
+        )}
+        {mapEngine === 'osm' && tileState.status === 'error' && (
+          <div
+            role="alert"
+            className="absolute bottom-8 left-2.5 right-2.5 sm:right-auto sm:max-w-xs z-20 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-800 text-[10px] font-bold text-red-700 dark:text-red-300 shadow-md"
+          >
+            <span>{tileState.error || t('mapTilesError')}</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (mapInstanceRef.current) {
+                  applyLeafletBaseLayer(L, mapInstanceRef.current, tileLayerRef, mapStyle, { onTileState: setTileState });
+                }
+              }}
+              className="px-2 py-0.5 rounded bg-red-600 text-white hover:bg-red-700 cursor-pointer shrink-0"
+            >
+              {t('retryMapTiles') || 'Retry'}
+            </button>
+          </div>
+        )}
         <div className="absolute top-2.5 right-2.5 left-12 z-20 flex flex-wrap items-center justify-end gap-1.5 pointer-events-none">
           <div className="pointer-events-auto inline-flex items-center p-0.5 rounded-lg bg-white/95 dark:bg-gray-900/95 border border-gray-200 dark:border-gray-700 text-[10px] font-bold shadow-sm">
             <button
